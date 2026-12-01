@@ -44,7 +44,7 @@ PRIVATE_KEY_FILE=/absolute/path/to/gitignored-neox-t4-key
 # Or use PRIVATE_KEY=0x...
 ```
 
-Managed storage does not use a NeoFS account, container, gateway, or upload token. The signing key is used only for `register()` and `setAgentURI`. It is not sent to Agentory.
+Managed storage does not use a NeoFS account, container, gateway, or upload token. The signing key signs `register()`, `setAgentURI`, and a one-time message that authorizes the upload. The message costs no GAS. The key is not sent to Agentory.
 
 This demo targets Neo X T4 and the Agentory staging API. Set the origin explicitly; the generated project does not default to it:
 
@@ -62,7 +62,7 @@ Fund the signer with testnet GAS using the [Neo X T4 faucet](https://neoxfaucet.
 npm run preflight
 ```
 
-Preflight verifies chain ID `12227332`, the registry at `0x8004A856a396D08d31E597a867B1D8273901e641`, signer balance, contract reads, and the next transaction simulation. It never uploads or sends a transaction.
+Preflight verifies chain ID `12227332`, the registry at `0x8004A818BFB912233c491871b3d84c89A494BD9e`, signer balance, contract reads, and the next transaction simulation. It never uploads or sends a transaction.
 
 ## 5. Register
 
@@ -88,7 +88,7 @@ curl --fail --show-error --header 'Accept: application/json' \
 The response should be JSON and its `registrations` entry should contain:
 
 ```text
-eip155:12227332:0x8004A856a396D08d31E597a867B1D8273901e641
+eip155:12227332:0x8004A818BFB912233c491871b3d84c89A494BD9e
 ```
 
 with the minted `agentId`.

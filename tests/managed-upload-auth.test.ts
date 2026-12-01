@@ -66,7 +66,7 @@ describe("managed upload wallet auth", () => {
         await protection.apply(headers, {
             contentHash: "a".repeat(64),
             chainId: 12227332,
-            registry: "0x8004A856a396D08d31E597a867B1D8273901e641",
+            registry: "0x8004A818BFB912233c491871b3d84c89A494BD9e",
             agentId: 7n,
         });
 
@@ -77,7 +77,7 @@ describe("managed upload wallet auth", () => {
                 body: JSON.stringify({
                     signerAddress: SIGNER.address,
                     chainId: "12227332",
-                    agentRegistry: "0x8004A856a396D08d31E597a867B1D8273901e641",
+                    agentRegistry: "0x8004A818BFB912233c491871b3d84c89A494BD9e",
                     agentId: "7",
                     contentHash: "a".repeat(64),
                 }),
@@ -101,7 +101,7 @@ describe("managed upload wallet auth", () => {
             protection.apply(new Headers(), {
                 contentHash: "b".repeat(64),
                 chainId: 12227332,
-                registry: "0x8004A856a396D08d31E597a867B1D8273901e641",
+                registry: "0x8004A818BFB912233c491871b3d84c89A494BD9e",
                 agentId: 1n,
             })
         ).rejects.toMatchObject({
@@ -128,7 +128,7 @@ describe("managed upload wallet auth", () => {
             protection.apply(new Headers(), {
                 contentHash: "c".repeat(64),
                 chainId: 12227332,
-                registry: "0x8004A856a396D08d31E597a867B1D8273901e641",
+                registry: "0x8004A818BFB912233c491871b3d84c89A494BD9e",
                 agentId: 2n,
             })
         ).rejects.toMatchObject({ code: "challenge_malformed" });
@@ -170,7 +170,7 @@ describe("managed upload wallet auth", () => {
             await protection.apply(new Headers(), {
                 contentHash: "d".repeat(64),
                 chainId: 12227332,
-                registry: "0x8004A856a396D08d31E597a867B1D8273901e641",
+                registry: "0x8004A818BFB912233c491871b3d84c89A494BD9e",
                 agentId: 3n,
             });
         } catch (error) {

@@ -50,7 +50,7 @@ describe("Neo X T4 chain configuration", () => {
         expect(chain.x402Supported).toBe(false);
         expect(chain.x402Providers).toEqual([]);
         expect(chain.scanPath).toBe("");
-        expect(NEOX_T4_IDENTITY_REGISTRY).toBe("0x8004A856a396D08d31E597a867B1D8273901e641");
+        expect(NEOX_T4_IDENTITY_REGISTRY).toBe("0x8004A818BFB912233c491871b3d84c89A494BD9e");
         expect(isNeoxChain("neox-t4")).toBe(true);
         expect(isNeoxChain("monad-testnet")).toBe(false);
     });
@@ -168,7 +168,7 @@ describe("Neo X T4 generator routing", () => {
         expect(readme).toContain("GAS");
         expect(readme).toContain("https://xt4scan.ngd.network");
         expect(readme).not.toContain("8004scan.io");
-        expect(readme).toContain("0x8004A856a396D08d31E597a867B1D8273901e641");
+        expect(readme).toContain("0x8004A818BFB912233c491871b3d84c89A494BD9e");
 
         const copied = await fs.readFile(path.join(projectDir, "src/neox/constants.ts"), "utf8");
         expect(copied).toContain("12227332");
