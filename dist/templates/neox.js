@@ -67,6 +67,7 @@ export function generateNeoxPackageJson(answers) {
         logs: "tsx src/register.ts logs",
     };
     const dependencies = {
+        bs58: "^6.0.0",
         viem: "^2.21.0",
         dotenv: "^16.3.1",
     };

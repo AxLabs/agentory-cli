@@ -145,6 +145,25 @@ describe("Neo X T4 generator routing", () => {
         await removeTestProject(OUTPUT_DIR);
     }, 120000);
 
+    // Generated inside this repository, imports also resolve from its node_modules, so compiling
+    // alone does not prove that a generated project declares what it imports.
+    it("declares every package the generated runtime imports", async () => {
+        const projectDir = path.join(OUTPUT_DIR, "identity-fixture");
+        const pkg = JSON.parse(await fs.readFile(path.join(projectDir, "package.json"), "utf8"));
+        const files = (await fs.readdir(path.join(projectDir, "src"), { recursive: true })).filter(
+            (file) => file.endsWith(".ts")
+        );
+        const imported = new Set<string>();
+        for (const file of files) {
+            const source = await fs.readFile(path.join(projectDir, "src", file), "utf8");
+            for (const match of source.matchAll(/(?:from|import)\s+"((?:@[\w-]+\/)?[\w-]+)(?:\/[^"]*)?"/g)) {
+                imported.add(match[1]!);
+            }
+        }
+        expect([...imported]).toContain("viem");
+        expect([...imported].filter((name) => !(name in pkg.dependencies))).toEqual([]);
+    });
+
     it("generates a viem registration path instead of agent0-sdk", async () => {
         const projectDir = path.join(OUTPUT_DIR, "identity-fixture");
         const register = await fs.readFile(path.join(projectDir, "src/register.ts"), "utf8");
