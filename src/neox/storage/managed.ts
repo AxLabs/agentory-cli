@@ -8,7 +8,7 @@ export type ManagedMetadataFailureClass = "validation" | "storage" | "security" 
 
 /**
  * Attach the protection selected for this Agentory environment.
- * Development and staging currently accept the registration document with no client credential.
+ * Agentory requires a wallet-signed authorization for every managed upload.
  * Implementations must not attach a NeoFS write secret or an EVM signing key.
  */
 export interface ManagedUploadProtectionContext {

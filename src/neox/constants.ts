@@ -7,7 +7,7 @@ export const NEOX_T4_CHAIN_ID_HEX = "0xba9304" as Hex;
 export const NEOX_MAINNET_CHAIN_ID = 47763;
 
 export const NEOX_T4_IDENTITY_REGISTRY =
-    "0x8004A856a396D08d31E597a867B1D8273901e641" as Address;
+    "0x8004A818BFB912233c491871b3d84c89A494BD9e" as Address;
 
 export const NEOX_T4_RPC_URL = "https://neoxt4seed1.ngd.network";
 export const NEOX_T4_EXPLORER_URL = "https://xt4scan.ngd.network";
