@@ -1,5 +1,5 @@
 /**
- * Neo X T4 templates
+ * Neo X templates (T4 testnet and mainnet)
  *
  * agent0-sdk does not support Neo X. Generated projects use direct viem calls
  * against the Identity Registry, copying the CLI's self-contained neox library.
@@ -8,9 +8,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasFeature } from "../wizard.js";
-import { DEFAULT_FIXTURE_IMAGE_URI, NEOX_T4_CHAIN_ID, NEOX_T4_EXPLORER_URL, NEOX_T4_FAUCET_URL, NEOX_T4_IDENTITY_REGISTRY, NEOX_T4_NATIVE_CURRENCY, NEOX_T4_RPC_URL, } from "../neox/constants.js";
+import { DEFAULT_FIXTURE_IMAGE_URI, NEOX_MAINNET_WRITES_ENV, NEOX_T4_IDENTITY_REGISTRY, NEOX_T4_NATIVE_CURRENCY, neoxNetworkByKey, } from "../neox/constants.js";
 import { buildNeoxRegistrationServices } from "../neox-registration-services.js";
-export { isNeoxChain, NEOX_T4_CHAIN_KEY, NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, } from "../neox/constants.js";
+export { isNeoxChain, NEOX_MAINNET_CHAIN_KEY, NEOX_T4_CHAIN_KEY, NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, } from "../neox/constants.js";
+/**
+ * Agentory site that lists agents for each network. Used only in generated documentation:
+ * the registration runtime never infers the API origin from the chain.
+ */
+const AGENTORY_SITE_BY_NETWORK = {
+    "neox-t4": "https://staging.agentory.xyz",
+    "neox-mainnet": "https://agentory.xyz",
+};
 export function getNeoxIdentityRegistry() {
     return NEOX_T4_IDENTITY_REGISTRY;
 }
@@ -101,6 +109,13 @@ export function generateNeoxPackageJson(answers) {
     }, null, 2);
 }
 export function generateNeoxEnvExample(_answers, chain) {
+    const network = neoxNetworkByKey(_answers.chain);
+    const mainnetGuard = network.testnet
+        ? ""
+        : `
+# Neo X Mainnet spends real GAS. Registration refuses to send any transaction until this is exactly "yes".
+${NEOX_MAINNET_WRITES_ENV}=
+`;
     const storage = _answers.metadataStorage === "neofs"
         ? `
 # Direct NeoFS publication. The bearer token is optional for public-write containers.
@@ -122,22 +137,25 @@ PRIVATE_KEY=
 PRIVATE_KEY_FILE=
 
 # RPC and registry are overridable. Writes require eth_chainId == ${chain.chainId}.
+# CHAIN_ID must match the chain in src/agent-config.ts; it cannot switch networks.
 RPC_URL=${chain.rpcUrl}
-IDENTITY_REGISTRY=${NEOX_T4_IDENTITY_REGISTRY}
+IDENTITY_REGISTRY=${network.identityRegistry}
 CHAIN_ID=${chain.chainId}
-${storage}
+${mainnetGuard}${storage}
 `;
 }
 export function generateNeoxAgentConfig(answers) {
     const image = answers.agentImage?.trim() || DEFAULT_FIXTURE_IMAGE_URI;
     const projectId = answers.agentName.toLowerCase().replace(/\s+/g, "-");
     const services = buildNeoxRegistrationServices(answers);
+    const network = neoxNetworkByKey(answers.chain);
+    const registryConstant = network.testnet ? "NEOX_T4_IDENTITY_REGISTRY" : "NEOX_MAINNET_IDENTITY_REGISTRY";
     const servicesBlock = services.length > 0
         ? `  services: ${JSON.stringify(services, null, 2).replace(/\n/g, "\n  ")},
 `
         : "";
     return `import type { AgentProjectConfig } from "./neox/types.js";
-import { NEOX_T4_IDENTITY_REGISTRY } from "./neox/constants.js";
+import { ${registryConstant} } from "./neox/constants.js";
 
 /**
  * Edit \`services[].endpoint\` (and optional OASF fields) before \`npm run register\`.
@@ -148,7 +166,9 @@ export const AGENT_PROJECT_CONFIG: AgentProjectConfig = {
   description: ${JSON.stringify(answers.agentDescription)},
   image: ${JSON.stringify(image)},
   projectId: ${JSON.stringify(projectId)},
-  registry: NEOX_T4_IDENTITY_REGISTRY,
+  /** ${network.name}. Generate a new project to change networks. */
+  chainId: ${network.chainId},
+  registry: ${registryConstant},
   metadataStorage: ${JSON.stringify(answers.metadataStorage ?? "managed")},
 ${answers.metadataStorage === "uri" ? `  metadataUri: ${JSON.stringify(answers.metadataUri ?? "")},
 ` : ""}${servicesBlock}};
@@ -156,7 +176,7 @@ ${answers.metadataStorage === "uri" ? `  metadataUri: ${JSON.stringify(answers.m
 }
 export function generateNeoxRegisterEntry() {
     return `/**
- * Neo X T4 ERC-8004 identity registration
+ * Neo X ERC-8004 identity registration (network set in src/agent-config.ts)
  *
  * Commands:
  *   npm run preflight   # read-only dry-run
@@ -177,6 +197,10 @@ runNeoxRegistrationCli(AGENT_PROJECT_CONFIG).catch((error: unknown) => {
 `;
 }
 export function generateNeoxReadme(answers, chain) {
+    const network = neoxNetworkByKey(answers.chain);
+    const mainnet = !network.testnet;
+    const registerCommand = mainnet ? `${NEOX_MAINNET_WRITES_ENV}=yes npm run register` : "npm run register";
+    const agentoryName = mainnet ? "Agentory" : "Agentory staging";
     const hasA2A = hasFeature(answers, "a2a");
     const hasMCP = hasFeature(answers, "mcp");
     const storage = answers.metadataStorage ?? "managed";
@@ -189,15 +213,18 @@ export function generateNeoxReadme(answers, chain) {
 ${answers.agentDescription}
 
 This project registers an ERC-8004 identity on **${chain.name}** through a guarded, resumable flow.
+${mainnet ? `
+> **Mainnet spends real GAS.** Each transaction is paid from the signing wallet. \`npm run register\` refuses to send anything until you set \`${NEOX_MAINNET_WRITES_ENV}=yes\`. The minted identity and the stored metadata are public and permanent.
+` : ""}
 Pinata is not required. OpenAI is needed only when the generated agent runtime uses A2A or MCP capabilities.
 
 ## Network
 
-- Chain ID: \`${NEOX_T4_CHAIN_ID}\`
+- Chain ID: \`${network.chainId}\`
 - Native currency: ${NEOX_T4_NATIVE_CURRENCY.name} (${NEOX_T4_NATIVE_CURRENCY.symbol}, ${NEOX_T4_NATIVE_CURRENCY.decimals} decimals)
-- RPC (overridable via \`RPC_URL\`): \`${NEOX_T4_RPC_URL}\`
-- Identity registry (overridable via \`IDENTITY_REGISTRY\`): \`${NEOX_T4_IDENTITY_REGISTRY}\`
-- Explorer: ${NEOX_T4_EXPLORER_URL}
+- RPC (overridable via \`RPC_URL\`): \`${network.rpcUrl}\`
+- Identity registry (overridable via \`IDENTITY_REGISTRY\`): \`${network.identityRegistry}\`
+- Explorer: ${network.explorerUrl}
 
 ## 1. Install
 
@@ -212,7 +239,7 @@ Copy \`.env.example\` to \`.env\` if you want local overrides. Do not commit sec
 \`\`\`bash
 export PRIVATE_KEY_FILE=/path/to/gitignored-key
 # or: export PRIVATE_KEY=0x...
-export RPC_URL=${NEOX_T4_RPC_URL}
+export RPC_URL=${network.rpcUrl}
 \`\`\`
 
 The register script derives the public address locally and never prints the key.
@@ -221,10 +248,10 @@ ${managed ? `Registration metadata is stored by Agentory on NeoFS. You do not cr
 
 Set \`AGENTORY_API_BASE_URL\` to the Agentory API origin before \`npm run register\`. The client uses that origin only and appends \`/api/registration-metadata\`. It does not infer the origin from the chain, and it does not infer the chain from the origin. Registration fails before minting when the variable is missing.
 
-Staging/development example, for Neo X T4:
+${mainnet ? "Production example, for Neo X Mainnet:" : "Staging/development example, for Neo X T4:"}
 
 \`\`\`env
-AGENTORY_API_BASE_URL=https://staging.agentory.xyz
+AGENTORY_API_BASE_URL=${AGENTORY_SITE_BY_NETWORK[network.key]}
 \`\`\`
 ` : userUri ? `This project registers the metadata URI already in \`src/agent-config.ts\`:
 
@@ -245,13 +272,15 @@ The backend is selected by \`metadataStorage\` in \`src/agent-config.ts\`. To fa
 ` : `Metadata uses the inline data-URI backend, so no external storage configuration is required.
 `}
 
-## 3. Fund the signer with testnet GAS
+${mainnet ? `## 3. Fund the signer with GAS on Neo X Mainnet
 
-Address shown by \`npm run preflight\`. Faucet: ${NEOX_T4_FAUCET_URL}
+Address shown by \`npm run preflight\`. Registration sends two transactions, paid in real GAS. Bridge GAS from Neo N3 with the official Neo X bridge: ${network.fundingUrl}` : `## 3. Fund the signer with testnet GAS
+
+Address shown by \`npm run preflight\`. Faucet: ${network.fundingUrl}`}
 
 ## 4. Preflight (read-only)
 
-Checks \`eth_chainId === ${NEOX_T4_CHAIN_ID}\`, registry bytecode, \`name()\` / \`getVersion()\`,
+Checks \`eth_chainId === ${network.chainId}\`, registry bytecode, \`name()\` / \`getVersion()\`,
 GAS balance, simulates the next call, and quotes fees from the Neo X RPC
 (minimum 20 gwei priority fee). No transaction is sent.
 
@@ -262,7 +291,7 @@ npm run preflight
 ## 5. Register or resume
 
 \`\`\`bash
-npm run register
+${registerCommand}
 \`\`\`
 
 This:
@@ -275,8 +304,8 @@ This:
 
 ${userUri ? "Selected capabilities must already be present in the user-managed registration metadata. Keep them aligned with `services` in `src/agent-config.ts`; the CLI does not add or rewrite them." : "Selected capabilities are declared under `services` in registration-v1 metadata (see `src/agent-config.ts`)."}
 Endpoints are self-declared — deploy or configure the real public URLs before registering.
-After Agentory indexes the registration, find and inspect the agent in [Agentory staging](https://staging.agentory.xyz).
-The Neo X T4 explorer confirms transactions; Agentory staging confirms that the agent has been indexed for discovery.
+After Agentory indexes the registration, find and inspect the agent in [${agentoryName}](${AGENTORY_SITE_BY_NETWORK[network.key]}).
+The ${network.name} explorer confirms transactions; ${agentoryName} confirms that the agent has been indexed for discovery.
 
 ${userUri ? "Your user-managed metadata is responsible for all ERC-8004 fields and the exact registration reference." : "Compact metadata also sets `active: false`, `x402Support: false`, and `supportedTrust: []`."}
 
@@ -304,7 +333,7 @@ ${hasA2A ? `
 
 ## Transaction links
 
-Explorer transactions: \`${NEOX_T4_EXPLORER_URL}/tx/<hash>\`
+Explorer transactions: \`${network.explorerUrl}/tx/<hash>\`
 ${hasA2A ? `
 ## Local A2A server
 
@@ -326,7 +355,7 @@ npm run start:mcp
 
 - [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)
 - [OASF taxonomy](https://github.com/8004-org/oasf)
-- [Neo X T4 explorer](${NEOX_T4_EXPLORER_URL})
+- [${network.name} explorer](${network.explorerUrl})
 `;
 }
 export function generateNeoxGitignore() {

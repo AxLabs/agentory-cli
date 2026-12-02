@@ -1,8 +1,8 @@
 import { type Address, type Hex, type TransactionReceipt } from "viem";
 import type { PublishedMetadata, RegistrationState } from "./types.js";
 export declare function stateFilePath(projectDir?: string): string;
-export declare function emptyState(projectId: string, registry?: `0x${string}`): RegistrationState;
-export declare function loadState(projectDir: string, projectId: string, registry: Address): RegistrationState;
+export declare function emptyState(projectId: string, registry?: `0x${string}`, chainId?: number): RegistrationState;
+export declare function loadState(projectDir: string, projectId: string, registry: Address, chainId?: number): RegistrationState;
 export declare function saveState(projectDir: string, state: RegistrationState): void;
 export declare function persistPendingTx(projectDir: string, state: RegistrationState, kind: "register" | "setAgentURI", hash: Hex): RegistrationState;
 export declare function persistRevertedPending(projectDir: string, state: RegistrationState): RegistrationState;

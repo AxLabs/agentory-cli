@@ -32,9 +32,9 @@ export function buildSecretFreeResult(state, verification) {
         },
         verification,
         explorer: {
-            registerTx: state.registerTxHash ? explorerTxUrl(state.registerTxHash) : undefined,
-            setAgentURITx: state.setUriTxHash ? explorerTxUrl(state.setUriTxHash) : undefined,
-            registry: explorerAddressUrl(state.registry),
+            registerTx: state.registerTxHash ? explorerTxUrl(state.registerTxHash, state.chainId) : undefined,
+            setAgentURITx: state.setUriTxHash ? explorerTxUrl(state.setUriTxHash, state.chainId) : undefined,
+            registry: explorerAddressUrl(state.registry, state.chainId),
         },
     };
 }

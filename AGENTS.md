@@ -2,7 +2,7 @@
 
 ## Repository
 
-This repository owns Agentory CLI, the AxLabs npm CLI for scaffolding ERC-8004 agent projects for EVM chains and Solana, with optional A2A, MCP, and x402 support. The AxLabs-specific path adds Neo X T4 registration through direct viem calls and supports inline or NeoFS-hosted registration metadata.
+This repository owns Agentory CLI, the AxLabs npm CLI for scaffolding ERC-8004 agent projects for EVM chains and Solana, with optional A2A, MCP, and x402 support. The AxLabs-specific path adds Neo X T4 and Neo X mainnet registration through direct viem calls and supports inline or NeoFS-hosted registration metadata.
 
 The TypeScript ESM CLI starts in `src/index.ts`. Interactive and JSON-configured runs produce the same `WizardAnswers` model through `src/wizard.ts` and `src/generate-from-config.ts`; `src/generator.ts` then routes to the generic EVM, Monad, Neo X, or Solana templates in `src/templates/`. Shared A2A and MCP generators are applied after chain-specific generation. `src/neox/` contains the Neo X library copied into generated Neo X projects, including preflight, resumable registration, metadata storage, verification, and state handling.
 
@@ -12,7 +12,7 @@ The TypeScript ESM CLI starts in `src/index.ts`. Interactive and JSON-configured
 - This is a public repository. Keep all committed content suitable for public consumption: do not add credentials or secrets, private repository references, internal infrastructure details, private issue or project information, non-public AxLabs planning or product context, or other internal-only information. Public AxLabs names and resources are appropriate when relevant.
 - Treat generated project contents as product behavior. Change generators and templates under `src/`, then run `npm run build`; `dist/` is tracked, is the CLI entry point, and is the only directory shipped by the npm package.
 - Preserve the generator routing boundaries: ordinary EVM chains use the base templates, Monad and Neo X use direct contract-call templates, Solana uses its dedicated SDK templates, and A2A/MCP generation remains shared.
-- Preserve the Neo X T4 safety invariants: preflight is read-only; writes require chain ID `12227332`; mainnet writes are refused; the configured registry is validated; retries reuse the minted agent ID and persisted transaction state instead of minting again; metadata is reused only when its canonical content, URI, and storage backend are current.
+- Preserve the Neo X safety invariants: preflight is read-only; writes require `eth_chainId` to equal the project's configured Neo X chain (T4 `12227332` or mainnet `47763`), and `CHAIN_ID` cannot switch it; mainnet writes are refused unless `NEOX_MAINNET_WRITES=yes` (see `docs/decisions/0001-neox-mainnet-writes-opt-in.md`); any other chain is refused; the configured registry is validated; retries reuse the minted agent ID and persisted transaction state instead of minting again; metadata is reused only when its canonical content, URI, and storage backend are current.
 - Keep signing keys, NeoFS bearer tokens, and other secrets out of generated state and result files. Read `docs/neox-t4-demo.md` before changing the Neo X registration or NeoFS workflow, and keep that runbook aligned with user-visible behavior.
 - Keep the default test suite fast and deterministic. Cross-chain suites under `tests/chains/` install generated-project dependencies and start services, and belong behind the explicit integration command. The Neo X gate intentionally includes generated-project installation and compilation.
 

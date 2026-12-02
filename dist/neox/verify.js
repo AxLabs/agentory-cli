@@ -56,7 +56,7 @@ export async function verifyOnChain(args) {
     const expectedServices = expected.services;
     const servicesMatch = servicesMetadataEquals(decodedMetadata.services, expectedServices);
     const metadataMatches = metadataEquals(decodedMetadata, expected);
-    const registrationRefMatchesResult = registrationRefMatches(decodedMetadata, agentId, args.registry);
+    const registrationRefMatchesResult = registrationRefMatches(decodedMetadata, agentId, args.registry, args.state.chainId);
     if (!metadataMatches) {
         throw new Error("On-chain tokenURI metadata does not match current canonical project metadata");
     }

@@ -1,6 +1,6 @@
 import { formatEther } from "viem";
 import { IDENTITY_REGISTRY_ABI } from "./abi.js";
-import { assertTestnetWritesAllowed, NEOX_T4_CHAIN_ID, NEOX_T4_NATIVE_CURRENCY, } from "./constants.js";
+import { NEOX_T4_CHAIN_ID, NEOX_T4_NATIVE_CURRENCY, neoxNetworkByChainId, } from "./constants.js";
 import { formatGas, getNeoxFees, quoteFee } from "./fees.js";
 import { parseAgentId } from "./metadata.js";
 import { hasMinted, isComplete } from "./state.js";
@@ -8,8 +8,9 @@ export async function readChainId(client) {
     return client.getChainId();
 }
 export function assertChainId(actual, expected = NEOX_T4_CHAIN_ID) {
+    const network = neoxNetworkByChainId(expected);
     if (actual !== expected) {
-        throw new Error(`Wrong chain: eth_chainId returned ${actual}, expected Neo X T4 ${expected}`);
+        throw new Error(`Wrong chain: eth_chainId returned ${actual}, expected ${network.name} ${expected}`);
     }
 }
 export async function readRegistryIdentity(client, registry) {
@@ -85,9 +86,9 @@ export function nextActionForState(state) {
     return "register";
 }
 export async function runPreflight(args) {
+    // Read-only: mainnet is allowed here. Transactions are guarded by assertWritesAllowed.
     const chainId = await readChainId(args.client);
-    assertChainId(chainId);
-    assertTestnetWritesAllowed(chainId);
+    assertChainId(chainId, args.state.chainId);
     const identity = await readRegistryIdentity(args.client, args.registry);
     const balanceWei = await args.client.getBalance({ address: args.signer });
     const fees = await getNeoxFees(args.client);
@@ -127,7 +128,7 @@ export async function runPreflight(args) {
 }
 export function formatPreflight(report) {
     const lines = [
-        "Neo X T4 preflight (read-only)",
+        `${neoxNetworkByChainId(report.chainId).name} preflight (read-only)`,
         `  Signer:            ${report.signer}`,
         `  Chain ID:          ${report.chainId}`,
         `  Registry:          ${report.registry}`,

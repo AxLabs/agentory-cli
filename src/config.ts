@@ -1,4 +1,4 @@
-import { NEOX_T4_CHAIN_ID, NEOX_T4_RPC_URL } from "./neox/constants.js";
+import { NEOX_MAINNET_CHAIN_ID, NEOX_MAINNET_RPC_URL, NEOX_T4_CHAIN_ID, NEOX_T4_RPC_URL } from "./neox/constants.js";
 
 // Chain configs - SDK handles contract addresses internally
 // x402 facilitators:
@@ -171,6 +171,19 @@ export const CHAINS = {
         usdcName: "Bridged USDC (SKALE Bridge)",
         usdcSymbol: "USDC.e",
         usdcVersion: "2",
+    },
+    "neox-mainnet": {
+        name: "Neo X Mainnet",
+        chainId: NEOX_MAINNET_CHAIN_ID,
+        rpcUrl: NEOX_MAINNET_RPC_URL,
+        // Generated Neo X projects use xexplorer for chain transactions.
+        scanPath: "",
+        x402Network: "eip155:47763",
+        x402Supported: false,
+        x402Providers: [] as X402Provider[],
+        x402DefaultProvider: null as X402Provider | null,
+        facilitatorUrl: null,
+        usdcAddress: null,
     },
     "neox-t4": {
         name: "Neo X T4 (Testnet)",

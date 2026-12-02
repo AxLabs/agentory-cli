@@ -173,7 +173,7 @@ export async function runWizard(): Promise<WizardAnswers> {
             type: "input",
             name: "agentWallet",
             message: (answers?: Partial<RawAnswers>) => {
-                if (answers?.chain === "neox-t4" || answers?.chain?.startsWith("monad-")) {
+                if (isNeoxChain(answers?.chain ?? "") || answers?.chain?.startsWith("monad-")) {
                     return "Wallet address (not recorded by this target; leave empty to generate the signing wallet):";
                 }
                 return "ERC-8004 agent wallet address (leave empty to generate one wallet for signing and association):";
@@ -196,7 +196,7 @@ export async function runWizard(): Promise<WizardAnswers> {
             message: "Registration metadata storage:",
             choices: [...METADATA_STORAGE_CHOICES],
             default: DEFAULT_METADATA_STORAGE,
-            when: (ans: Partial<RawAnswers>) => ans.chain === "neox-t4",
+            when: (ans: Partial<RawAnswers>) => isNeoxChain(ans.chain ?? ""),
         },
         {
             type: "list",
@@ -205,7 +205,7 @@ export async function runWizard(): Promise<WizardAnswers> {
             choices: [...EVM_METADATA_STORAGE_CHOICES],
             default: DEFAULT_EVM_METADATA_STORAGE,
             when: (ans: Partial<RawAnswers>) =>
-                Boolean(ans.chain) && ans.chain !== "neox-t4" && !isSolanaChain(ans.chain!),
+                Boolean(ans.chain) && !isNeoxChain(ans.chain!) && !isSolanaChain(ans.chain!),
         },
         {
             type: "input",

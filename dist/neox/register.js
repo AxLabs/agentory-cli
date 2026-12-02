@@ -1,5 +1,5 @@
 import { IDENTITY_REGISTRY_ABI } from "./abi.js";
-import { explorerTxUrl } from "./constants.js";
+import { assertWritesAllowed, explorerTxUrl, neoxNetworkByChainId } from "./constants.js";
 import { decodeRegisteredFromReceipt, decodeURIUpdatedFromReceipt, hasAgentId } from "./events.js";
 import { getNeoxFees } from "./fees.js";
 import { buildRegistrationMetadata, decodeMetadataDataUri, metadataContentHash, metadataEquals, parseAgentId, } from "./metadata.js";
@@ -100,7 +100,7 @@ export async function reconcilePending(deps, state) {
     }
     const agentId = parseAgentId(state.agentId ?? "0");
     const updated = decodeURIUpdatedFromReceipt(receipt, deps.registry, agentId);
-    const intendedMetadata = buildRegistrationMetadata(deps.config, agentId, deps.registry);
+    const intendedMetadata = buildRegistrationMetadata(deps.config, agentId, deps.registry, state.chainId);
     const publicationIsCurrent = canReuseMetadataPublication({ ...state, agentURI: updated.newURI }, intendedMetadata, configuredBackendOf(deps), expectedPublicationUri(deps));
     return persistUriSet(deps.projectDir, state, {
         agentURI: updated.newURI,
@@ -110,6 +110,7 @@ export async function reconcilePending(deps, state) {
     });
 }
 async function broadcastRegister(deps, state) {
+    assertWritesAllowed(state.chainId);
     const fees = await getNeoxFees(deps.publicClient);
     const hash = await deps.walletClient.writeContract({
         address: deps.registry,
@@ -123,7 +124,7 @@ async function broadcastRegister(deps, state) {
     });
     const pending = persistPendingTx(deps.projectDir, state, "register", hash);
     console.log(`  Broadcast register(): ${hash}`);
-    console.log(`  ${explorerTxUrl(hash)}`);
+    console.log(`  ${explorerTxUrl(hash, state.chainId)}`);
     const receipt = await waitForReceipt(deps.publicClient, hash);
     const registered = decodeRegisteredFromReceipt(receipt, deps.registry);
     console.log(`  Minted agentId ${registered.agentIdDecimal} (agent ID 0 is valid)`);
@@ -143,6 +144,7 @@ async function broadcastSetUri(deps, state) {
     }
     const metadata = state.metadata;
     const uri = state.agentURI;
+    assertWritesAllowed(state.chainId);
     const fees = await getNeoxFees(deps.publicClient);
     const hash = await deps.walletClient.writeContract({
         address: deps.registry,
@@ -156,7 +158,7 @@ async function broadcastSetUri(deps, state) {
     });
     const pending = persistPendingTx(deps.projectDir, { ...state, metadata, agentURI: uri }, "setAgentURI", hash);
     console.log(`  Broadcast setAgentURI(${state.agentId}): ${hash}`);
-    console.log(`  ${explorerTxUrl(hash)}`);
+    console.log(`  ${explorerTxUrl(hash, state.chainId)}`);
     const receipt = await waitForReceipt(deps.publicClient, hash);
     decodeURIUpdatedFromReceipt(receipt, deps.registry, agentId);
     return persistUriSet(deps.projectDir, pending, {
@@ -168,7 +170,7 @@ async function broadcastSetUri(deps, state) {
 export async function registerOrResume(deps, state) {
     let current = await reconcilePending(deps, state);
     let metadata = hasMinted(current)
-        ? buildRegistrationMetadata(deps.config, parseAgentId(current.agentId), deps.registry)
+        ? buildRegistrationMetadata(deps.config, parseAgentId(current.agentId), deps.registry, current.chainId)
         : undefined;
     if (isComplete(current)) {
         if (!metadata ||
@@ -178,6 +180,8 @@ export async function registerOrResume(deps, state) {
         console.log(`Registration already complete for agentId ${current.agentId}. Refusing to mint another identity.`);
         return current;
     }
+    // Refuse before any upload or transaction; each broadcast checks again.
+    assertWritesAllowed(current.chainId);
     const publicationRequired = !isComplete(current) &&
         (!metadata ||
             !canReuseMetadataPublication(current, metadata, configuredBackendOf(deps), expectedPublicationUri(deps)));
@@ -197,17 +201,17 @@ export async function registerOrResume(deps, state) {
         });
         console.log(formatPreflight(report));
         if (report.balanceWei === 0n) {
-            throw new Error(`Signer ${deps.signer} has 0 GAS on Neo X T4. Fund it before registering.`);
+            throw new Error(`Signer ${deps.signer} has 0 GAS on ${neoxNetworkByChainId(current.chainId).name}. Fund it before registering.`);
         }
         current = await broadcastRegister(deps, current);
-        metadata = buildRegistrationMetadata(deps.config, parseAgentId(current.agentId), deps.registry);
+        metadata = buildRegistrationMetadata(deps.config, parseAgentId(current.agentId), deps.registry, current.chainId);
     }
     else {
         console.log(`Resuming metadata publication for agentId ${current.agentId}`);
     }
     if (!isComplete(current)) {
         const agentId = parseAgentId(current.agentId);
-        metadata ??= buildRegistrationMetadata(deps.config, agentId, deps.registry);
+        metadata ??= buildRegistrationMetadata(deps.config, agentId, deps.registry, current.chainId);
         if (!canReuseMetadataPublication(current, metadata, configuredBackendOf(deps), expectedPublicationUri(deps))) {
             const storage = storageForPublication(deps);
             const publication = await storage.publish({
@@ -229,7 +233,7 @@ export async function registerOrResume(deps, state) {
         });
         console.log(formatPreflight(report));
         if (report.balanceWei === 0n) {
-            throw new Error(`Signer ${deps.signer} has 0 GAS on Neo X T4. Fund it before registering.`);
+            throw new Error(`Signer ${deps.signer} has 0 GAS on ${neoxNetworkByChainId(current.chainId).name}. Fund it before registering.`);
         }
         current = await broadcastSetUri(deps, current);
     }

@@ -162,6 +162,18 @@ export declare const CHAINS: {
         readonly usdcSymbol: "USDC.e";
         readonly usdcVersion: "2";
     };
+    readonly "neox-mainnet": {
+        readonly name: "Neo X Mainnet";
+        readonly chainId: 47763;
+        readonly rpcUrl: "https://mainnet-1.rpc.banelabs.org";
+        readonly scanPath: "";
+        readonly x402Network: "eip155:47763";
+        readonly x402Supported: false;
+        readonly x402Providers: X402Provider[];
+        readonly x402DefaultProvider: X402Provider | null;
+        readonly facilitatorUrl: null;
+        readonly usdcAddress: null;
+    };
     readonly "neox-t4": {
         readonly name: "Neo X T4 (Testnet)";
         readonly chainId: 12227332;

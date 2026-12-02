@@ -1,4 +1,4 @@
-import { NEOX_T4_FAUCET_URL, NEOX_T4_IDENTITY_REGISTRY, NEOX_T4_NATIVE_CURRENCY, explorerAddressUrl, } from "./constants.js";
+import { NEOX_MAINNET_WRITES_ENV, NEOX_T4_NATIVE_CURRENCY, explorerAddressUrl, neoxNetworkByChainId, } from "./constants.js";
 import { accountFromPrivateKey, createNeoxPublicClient, createNeoxWalletClient, loadPrivateKeyFromEnv, resolveRuntimeConfig, } from "./config.js";
 import { formatPreflight, runPreflight } from "./preflight.js";
 import { canReuseMetadataPublication, registerOrResume } from "./register.js";
@@ -26,16 +26,17 @@ export async function runNeoxRegistrationCli(config, argv = process.argv.slice(2
         registry: config.registry,
         chainId: config.chainId,
     });
+    const network = neoxNetworkByChainId(runtime.chainId);
     const projectDir = process.cwd();
     const privateKey = loadPrivateKeyFromEnv();
     const account = accountFromPrivateKey(privateKey);
-    const publicClient = createNeoxPublicClient(runtime.rpcUrl);
-    const walletClient = createNeoxWalletClient(runtime.rpcUrl, account);
-    const registry = runtime.registry ?? NEOX_T4_IDENTITY_REGISTRY;
-    let state = loadState(projectDir, config.projectId, registry);
+    const publicClient = createNeoxPublicClient(runtime.rpcUrl, runtime.chainId);
+    const walletClient = createNeoxWalletClient(runtime.rpcUrl, account, runtime.chainId);
+    const registry = runtime.registry;
+    let state = loadState(projectDir, config.projectId, registry, runtime.chainId);
     const backend = metadataBackend(config);
     const intendedMetadata = hasMinted(state)
-        ? buildRegistrationMetadata(config, parseAgentId(state.agentId), registry)
+        ? buildRegistrationMetadata(config, parseAgentId(state.agentId), registry, state.chainId)
         : undefined;
     const needsPublication = !isComplete(state) &&
         (!intendedMetadata ||
@@ -60,8 +61,14 @@ export async function runNeoxRegistrationCli(config, argv = process.argv.slice(2
         });
         console.log(formatPreflight(report));
         console.log("");
-        console.log(`Fund ${NEOX_T4_NATIVE_CURRENCY.symbol} if needed: ${NEOX_T4_FAUCET_URL}`);
-        console.log(`Signer: ${explorerAddressUrl(account.address)}`);
+        if (network.testnet) {
+            console.log(`Fund ${NEOX_T4_NATIVE_CURRENCY.symbol} if needed: ${network.fundingUrl}`);
+        }
+        else {
+            console.log(`${network.name} uses real ${NEOX_T4_NATIVE_CURRENCY.symbol}. Bridge it from Neo N3 if needed: ${network.fundingUrl}`);
+            console.log(`Set ${NEOX_MAINNET_WRITES_ENV}=yes when you are ready to send transactions.`);
+        }
+        console.log(`Signer: ${explorerAddressUrl(account.address, network.chainId)}`);
         return;
     }
     if (command === "logs") {

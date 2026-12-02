@@ -44,9 +44,9 @@ export function buildSecretFreeResult(
         },
         verification,
         explorer: {
-            registerTx: state.registerTxHash ? explorerTxUrl(state.registerTxHash) : undefined,
-            setAgentURITx: state.setUriTxHash ? explorerTxUrl(state.setUriTxHash) : undefined,
-            registry: explorerAddressUrl(state.registry as Address),
+            registerTx: state.registerTxHash ? explorerTxUrl(state.registerTxHash, state.chainId) : undefined,
+            setAgentURITx: state.setUriTxHash ? explorerTxUrl(state.setUriTxHash, state.chainId) : undefined,
+            registry: explorerAddressUrl(state.registry as Address, state.chainId),
         },
     };
 }

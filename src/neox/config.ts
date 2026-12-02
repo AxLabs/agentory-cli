@@ -11,10 +11,9 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import fs from "node:fs";
 import {
-    defineNeoxT4,
+    defineNeoxChain,
     NEOX_T4_CHAIN_ID,
-    NEOX_T4_IDENTITY_REGISTRY,
-    NEOX_T4_RPC_URL,
+    neoxNetworkByChainId,
 } from "./constants.js";
 
 export interface NeoxRuntimeConfig {
@@ -50,25 +49,45 @@ export function loadPrivateKeyFromEnv(): Hex {
     );
 }
 
-export function resolveRuntimeConfig(overrides: Partial<NeoxRuntimeConfig> = {}): NeoxRuntimeConfig {
-    const rpcUrl = overrides.rpcUrl || process.env.RPC_URL || process.env.NEO_X_T4_RPC_URL || NEOX_T4_RPC_URL;
-    const registry = (overrides.registry ||
-        process.env.IDENTITY_REGISTRY ||
-        NEOX_T4_IDENTITY_REGISTRY) as Address;
-    const chainId = overrides.chainId ?? Number(process.env.CHAIN_ID || NEOX_T4_CHAIN_ID);
+/**
+ * The project's configured chain decides the network. CHAIN_ID may repeat it but never switch it,
+ * so an environment variable cannot move a T4 project onto mainnet or the reverse.
+ */
+export function resolveRuntimeConfig(
+    overrides: Partial<NeoxRuntimeConfig> = {},
+    env: Record<string, string | undefined> = process.env
+): NeoxRuntimeConfig {
+    const envChainId = env.CHAIN_ID?.trim() ? Number(env.CHAIN_ID) : undefined;
+    if (overrides.chainId !== undefined && envChainId !== undefined && envChainId !== overrides.chainId) {
+        throw new Error(
+            `CHAIN_ID ${env.CHAIN_ID} does not match this project's chain ${overrides.chainId}. Remove CHAIN_ID or generate a project for that network.`
+        );
+    }
+    const chainId = overrides.chainId ?? envChainId ?? NEOX_T4_CHAIN_ID;
+    const network = neoxNetworkByChainId(chainId);
+    const rpcUrl =
+        overrides.rpcUrl ||
+        env.RPC_URL ||
+        (network.testnet ? env.NEO_X_T4_RPC_URL : undefined) ||
+        network.rpcUrl;
+    const registry = (overrides.registry || env.IDENTITY_REGISTRY || network.identityRegistry) as Address;
     return { rpcUrl, registry, chainId };
 }
 
-export function createNeoxPublicClient(rpcUrl: string): PublicClient {
-    const chain = defineNeoxT4(rpcUrl);
+export function createNeoxPublicClient(rpcUrl: string, chainId = NEOX_T4_CHAIN_ID): PublicClient {
+    const chain = defineNeoxChain(neoxNetworkByChainId(chainId), rpcUrl);
     return createPublicClient({
         chain,
         transport: http(rpcUrl),
     });
 }
 
-export function createNeoxWalletClient(rpcUrl: string, account: Account): WalletClient {
-    const chain = defineNeoxT4(rpcUrl);
+export function createNeoxWalletClient(
+    rpcUrl: string,
+    account: Account,
+    chainId = NEOX_T4_CHAIN_ID
+): WalletClient {
+    const chain = defineNeoxChain(neoxNetworkByChainId(chainId), rpcUrl);
     return createWalletClient({
         account,
         chain,

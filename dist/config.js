@@ -1,4 +1,4 @@
-import { NEOX_T4_CHAIN_ID, NEOX_T4_RPC_URL } from "./neox/constants.js";
+import { NEOX_MAINNET_CHAIN_ID, NEOX_MAINNET_RPC_URL, NEOX_T4_CHAIN_ID, NEOX_T4_RPC_URL } from "./neox/constants.js";
 export const CHAINS = {
     // ============ MAINNETS ============
     "eth-mainnet": {
@@ -163,6 +163,19 @@ export const CHAINS = {
         usdcName: "Bridged USDC (SKALE Bridge)",
         usdcSymbol: "USDC.e",
         usdcVersion: "2",
+    },
+    "neox-mainnet": {
+        name: "Neo X Mainnet",
+        chainId: NEOX_MAINNET_CHAIN_ID,
+        rpcUrl: NEOX_MAINNET_RPC_URL,
+        // Generated Neo X projects use xexplorer for chain transactions.
+        scanPath: "",
+        x402Network: "eip155:47763",
+        x402Supported: false,
+        x402Providers: [],
+        x402DefaultProvider: null,
+        facilitatorUrl: null,
+        usdcAddress: null,
     },
     "neox-t4": {
         name: "Neo X T4 (Testnet)",

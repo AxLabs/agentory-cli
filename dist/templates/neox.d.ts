@@ -1,5 +1,5 @@
 /**
- * Neo X T4 templates
+ * Neo X templates (T4 testnet and mainnet)
  *
  * agent0-sdk does not support Neo X. Generated projects use direct viem calls
  * against the Identity Registry, copying the CLI's self-contained neox library.
@@ -7,7 +7,7 @@
 import type { WizardAnswers } from "../wizard.js";
 import type { CHAINS } from "../config.js";
 import { NEOX_T4_IDENTITY_REGISTRY } from "../neox/constants.js";
-export { isNeoxChain, NEOX_T4_CHAIN_KEY, NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, } from "../neox/constants.js";
+export { isNeoxChain, NEOX_MAINNET_CHAIN_KEY, NEOX_T4_CHAIN_KEY, NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, } from "../neox/constants.js";
 type ChainConfig = (typeof CHAINS)[keyof typeof CHAINS];
 export declare function getNeoxIdentityRegistry(): typeof NEOX_T4_IDENTITY_REGISTRY;
 export declare function resolveNeoxLibraryDir(): Promise<string>;
