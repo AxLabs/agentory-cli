@@ -89,7 +89,8 @@ export async function verifyOnChain(args: {
     const registrationRefMatchesResult = registrationRefMatches(
         decodedMetadata,
         agentId,
-        args.registry
+        args.registry,
+        args.state.chainId
     );
 
     if (!metadataMatches) {

@@ -1,6 +1,7 @@
 import { defineChain } from "viem";
-/** Neo X T4 testnet only. Mainnet writes are intentionally unsupported. */
+/** Neo X T4 is the default network. Neo X mainnet writes need an explicit opt-in (see assertWritesAllowed). */
 export const NEOX_T4_CHAIN_KEY = "neox-t4";
+export const NEOX_MAINNET_CHAIN_KEY = "neox-mainnet";
 export const NEOX_T4_CHAIN_ID = 12227332;
 export const NEOX_T4_CHAIN_ID_HEX = "0xba9304";
 export const NEOX_MAINNET_CHAIN_ID = 47763;
@@ -8,6 +9,14 @@ export const NEOX_T4_IDENTITY_REGISTRY = "0x8004A818BFB912233c491871b3d84c89A494
 export const NEOX_T4_RPC_URL = "https://neoxt4seed1.ngd.network";
 export const NEOX_T4_EXPLORER_URL = "https://xt4scan.ngd.network";
 export const NEOX_T4_FAUCET_URL = "https://neoxfaucet.ngd.network/";
+/** Same address as the canonical ERC-8004 Identity Registry on other mainnets. */
+export const NEOX_MAINNET_IDENTITY_REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
+export const NEOX_MAINNET_RPC_URL = "https://mainnet-1.rpc.banelabs.org";
+export const NEOX_MAINNET_EXPLORER_URL = "https://xexplorer.neo.org";
+/** Official Neo N3 to Neo X GAS bridge. */
+export const NEOX_BRIDGE_URL = "https://xbridge.neo.org/";
+/** Must be set to exactly "yes" before any Neo X mainnet transaction is sent. */
+export const NEOX_MAINNET_WRITES_ENV = "NEOX_MAINNET_WRITES";
 /** Path appended to the configured Agentory API origin. The origin is not inferred. */
 export const MANAGED_METADATA_PATH = "/api/registration-metadata";
 /** Public NeoFS REST read gateway. Not a write credential and not required configuration. */
@@ -28,40 +37,83 @@ export const REGISTRATION_V1_TYPE = "https://eips.ethereum.org/EIPS/eip-8004#reg
 export const DEFAULT_FIXTURE_IMAGE_URI = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 export const STATE_FILE_NAME = ".registration-state.json";
 export const RESULT_FILE_NAME = "registration-result.json";
+export const NEOX_NETWORKS = {
+    [NEOX_T4_CHAIN_KEY]: {
+        key: NEOX_T4_CHAIN_KEY,
+        name: "Neo X T4",
+        chainId: NEOX_T4_CHAIN_ID,
+        rpcUrl: NEOX_T4_RPC_URL,
+        explorerUrl: NEOX_T4_EXPLORER_URL,
+        identityRegistry: NEOX_T4_IDENTITY_REGISTRY,
+        testnet: true,
+        fundingUrl: NEOX_T4_FAUCET_URL,
+    },
+    [NEOX_MAINNET_CHAIN_KEY]: {
+        key: NEOX_MAINNET_CHAIN_KEY,
+        name: "Neo X Mainnet",
+        chainId: NEOX_MAINNET_CHAIN_ID,
+        rpcUrl: NEOX_MAINNET_RPC_URL,
+        explorerUrl: NEOX_MAINNET_EXPLORER_URL,
+        identityRegistry: NEOX_MAINNET_IDENTITY_REGISTRY,
+        testnet: false,
+        fundingUrl: NEOX_BRIDGE_URL,
+    },
+};
 export function isNeoxChain(chain) {
-    return chain === NEOX_T4_CHAIN_KEY;
+    return Object.prototype.hasOwnProperty.call(NEOX_NETWORKS, chain);
+}
+export function neoxNetworkByKey(key) {
+    if (!isNeoxChain(key)) {
+        throw new Error(`Unknown Neo X network "${key}".`);
+    }
+    return NEOX_NETWORKS[key];
+}
+export function neoxNetworkByChainId(chainId) {
+    const network = Object.values(NEOX_NETWORKS).find((candidate) => candidate.chainId === chainId);
+    if (!network) {
+        throw new Error(`Chain ID ${chainId} is not a supported Neo X network. Use Neo X T4 (${NEOX_T4_CHAIN_ID}) or Neo X Mainnet (${NEOX_MAINNET_CHAIN_ID}).`);
+    }
+    return network;
 }
 export function agentRegistryCaip(registry, chainId = NEOX_T4_CHAIN_ID) {
     return `eip155:${chainId}:${registry}`;
 }
-export function explorerTxUrl(txHash) {
-    return `${NEOX_T4_EXPLORER_URL}/tx/${txHash}`;
+export function explorerTxUrl(txHash, chainId = NEOX_T4_CHAIN_ID) {
+    return `${neoxNetworkByChainId(chainId).explorerUrl}/tx/${txHash}`;
 }
-export function explorerAddressUrl(address) {
-    return `${NEOX_T4_EXPLORER_URL}/address/${address}`;
+export function explorerAddressUrl(address, chainId = NEOX_T4_CHAIN_ID) {
+    return `${neoxNetworkByChainId(chainId).explorerUrl}/address/${address}`;
 }
-export function defineNeoxT4(rpcUrl = NEOX_T4_RPC_URL) {
+export function defineNeoxChain(network, rpcUrl = network.rpcUrl) {
     return defineChain({
-        id: NEOX_T4_CHAIN_ID,
-        name: "Neo X T4 (Testnet)",
+        id: network.chainId,
+        name: network.name,
         nativeCurrency: { ...NEOX_T4_NATIVE_CURRENCY },
         rpcUrls: {
             default: { http: [rpcUrl] },
         },
         blockExplorers: {
             default: {
-                name: "Neo X T4 Explorer",
-                url: NEOX_T4_EXPLORER_URL,
+                name: `${network.name} Explorer`,
+                url: network.explorerUrl,
             },
         },
-        testnet: true,
+        testnet: network.testnet,
     });
 }
-export function assertTestnetWritesAllowed(chainId) {
-    if (chainId === NEOX_MAINNET_CHAIN_ID) {
-        throw new Error(`Mainnet writes are not supported (chainId ${chainId}). Use Neo X T4 (${NEOX_T4_CHAIN_ID}).`);
+export function defineNeoxT4(rpcUrl = NEOX_T4_RPC_URL) {
+    return defineNeoxChain(NEOX_NETWORKS[NEOX_T4_CHAIN_KEY], rpcUrl);
+}
+/**
+ * Guards every transaction. Neo X T4 is always allowed. Neo X mainnet spends real GAS,
+ * so it also needs NEOX_MAINNET_WRITES=yes. Any other chain is refused.
+ */
+export function assertWritesAllowed(chainId, env = process.env) {
+    const network = neoxNetworkByChainId(chainId);
+    if (network.testnet) {
+        return;
     }
-    if (chainId !== NEOX_T4_CHAIN_ID) {
-        throw new Error(`Refusing write: eth_chainId is ${chainId}, expected Neo X T4 ${NEOX_T4_CHAIN_ID}.`);
+    if (env[NEOX_MAINNET_WRITES_ENV]?.trim() !== "yes") {
+        throw new Error(`${network.name} transactions spend real GAS. Set ${NEOX_MAINNET_WRITES_ENV}=yes to register on mainnet. Nothing was sent.`);
     }
 }

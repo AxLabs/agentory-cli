@@ -2,7 +2,7 @@
 
 Agentory is a discovery and trust layer for AI agents, making them easy to find, verify, and interact with across the open agent ecosystem.
 
-Agentory CLI currently scaffolds runnable agent projects and their Web3 registration flows. It uses [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) for on-chain identity and registration metadata, with optional A2A, MCP, and x402 capabilities. Neo X is the primary network focus; the current Agentory staging path uses the Neo X T4 testnet.
+Agentory CLI currently scaffolds runnable agent projects and their Web3 registration flows. It uses [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) for on-chain identity and registration metadata, with optional A2A, MCP, and x402 capabilities. Neo X is the primary network focus: Neo X T4 for Agentory staging and Neo X Mainnet for production.
 
 Agentory is broader than ERC-8004. An agent is the service people interact with; an ERC-8004 identity is one way to register that agent for Web3 discovery and trust.
 
@@ -31,7 +31,7 @@ npm run build
 node dist/index.js
 ```
 
-The interactive flow asks what to generate, which Web3 network to target, and which optional protocols to include. For the current Agentory staging flow, choose **Neo X T4**.
+The interactive flow asks what to generate, which Web3 network to target, and which optional protocols to include. For the Agentory staging flow, choose **Neo X T4**. To register on production, choose **Neo X** under Mainnets; it spends real GAS.
 
 For a repeatable noninteractive run, provide a JSON configuration file:
 
@@ -78,7 +78,7 @@ The **signing wallet** supplies the key used to sign registration transactions a
 | --- | --- |
 | Standard EVM targets | `PRIVATE_KEY` signs registration. The wizard's agent-wallet address is associated with the identity through `setAgentWallet()`; when the CLI generates a wallet, the same address is used for both roles. |
 | Monad | `PRIVATE_KEY` signs registration and becomes the owner. The generated registration script does not record the wizard-provided address as a separate agent wallet. |
-| Neo X T4 | `PRIVATE_KEY` signs registration and becomes the owner. The generated flow does not configure a separate agent wallet; verification reports the value returned by the registry. |
+| Neo X T4 and Neo X Mainnet | `PRIVATE_KEY` signs registration and becomes the owner. The generated flow does not configure a separate agent wallet; verification reports the value returned by the registry. |
 
 The retained experimental Solana path has its own SDK-specific wallet metadata and is not part of the supported interactive workflow.
 
@@ -88,9 +88,9 @@ Back up generated keys immediately, keep them in gitignored files, and never com
 
 Registration publishes an ERC-8004 identity and its public registration metadata. Run the commands from the generated project, not from the Agentory CLI repository.
 
-### Neo X staging path
+### Neo X registration path
 
-Neo X T4 projects provide a guarded, resumable flow:
+Neo X T4 and Neo X Mainnet projects provide a guarded, resumable flow:
 
 ```bash
 npm run preflight
@@ -98,11 +98,19 @@ npm run register
 npm run verify
 ```
 
-- `preflight` checks the T4 chain, registry, signer balance, and next transaction without writing.
+- `preflight` checks the project's chain, registry, signer balance, and next transaction without writing.
 - `register` mints the identity, publishes registration metadata, and sets its URI.
 - `verify` reads the identity and metadata back and writes a secret-free result file.
 
 Fund the signing wallet with testnet GAS from the [Neo X T4 faucet](https://neoxfaucet.ngd.network/). See the [Neo X T4 demo runbook](docs/neox-t4-demo.md) for the complete staging workflow.
+
+Neo X Mainnet projects use the same commands, with real GAS. Bridge GAS from Neo N3 with the [official Neo X bridge](https://xbridge.neo.org/). `npm run register` refuses to send any transaction until `NEOX_MAINNET_WRITES=yes` is set, so a mainnet registration is always deliberate:
+
+```bash
+NEOX_MAINNET_WRITES=yes npm run register
+```
+
+Set `AGENTORY_API_BASE_URL=https://agentory.xyz` so managed metadata is stored by Agentory production.
 
 ### Registration metadata storage today
 
@@ -110,7 +118,7 @@ Storage behavior is currently target-specific:
 
 | Target | Current behavior |
 | --- | --- |
-| Neo X T4 | Managed by Agentory (recommended). Agentory stores the registration document on NeoFS and the CLI sets the returned `neofs:<containerId>/<objectId>` URI with the user's wallet. `Use my own URI` registers a URI the user already hosts. Direct NeoFS and inline data URIs remain compatibility paths and are not wizard choices. |
+| Neo X T4 and Neo X Mainnet | Managed by Agentory (recommended). Agentory stores the registration document on NeoFS and the CLI sets the returned `neofs:<containerId>/<objectId>` URI with the user's wallet. `Use my own URI` registers a URI the user already hosts. Direct NeoFS and inline data URIs remain compatibility paths and are not wizard choices. |
 | Other EVM targets | Registration metadata is uploaded to IPFS through Pinata and requires `PINATA_JWT`. |
 | Solana groundwork | Uses Pinata/IPFS, but Solana is not a supported Agentory CLI target. |
 
@@ -130,9 +138,9 @@ The CLI does not currently provide one safe, uniform command for updating an alr
 
 ## Verifying and Discovering an Agent
 
-For Neo X T4, `npm run verify` confirms the on-chain owner, registry-reported agent wallet, metadata URI, registration reference, and declared services. Transaction links use the [Neo X T4 explorer](https://xt4scan.ngd.network/).
+For Neo X, `npm run verify` confirms the on-chain owner, registry-reported agent wallet, metadata URI, registration reference, and declared services. Transaction links use the [Neo X T4 explorer](https://xt4scan.ngd.network/) or the [Neo X Mainnet explorer](https://xexplorer.neo.org/).
 
-After the Agentory indexer processes the registration, find and inspect the agent in [Agentory staging](https://staging.agentory.xyz). On-chain verification and Agentory discovery are related but separate steps: the first confirms registry state, while the second confirms that Agentory has indexed and presented the agent.
+After the Agentory indexer processes the registration, find and inspect the agent in [Agentory staging](https://staging.agentory.xyz) for T4 or [Agentory](https://agentory.xyz) for mainnet. On-chain verification and Agentory discovery are related but separate steps: the first confirms registry state, while the second confirms that Agentory has indexed and presented the agent.
 
 Other scaffold targets currently report their registration result through the generated script. They do not yet share a generic Agentory discovery-verification command.
 
@@ -185,7 +193,7 @@ The table describes what the CLI exposes today. “Scaffold target” means proj
 
 | Network | Environment | Registration | Readiness |
 | --- | --- | --- | --- |
-| **Neo X** | T4 testnet | ERC-8004 | Primary Agentory staging target; preflight, resumable registration, and verification |
+| **Neo X** | Mainnet, T4 testnet | ERC-8004 | Primary Agentory target (T4 for staging, mainnet for production); preflight, resumable registration, and verification. Mainnet writes need `NEOX_MAINNET_WRITES=yes` |
 | Ethereum | Mainnet, Sepolia | ERC-8004 | Scaffold target |
 | Base | Mainnet, Sepolia | ERC-8004 | Scaffold target |
 | Polygon | Mainnet, Amoy | ERC-8004 | Scaffold target |
@@ -255,6 +263,7 @@ Paid x402 request tests additionally require `TEST_PAYER_PRIVATE_KEY` and a fund
 - [Agentory staging](https://staging.agentory.xyz)
 - [ERC-8004 specification](https://eips.ethereum.org/EIPS/eip-8004)
 - [Neo X T4 explorer](https://xt4scan.ngd.network/)
+- [Neo X Mainnet explorer](https://xexplorer.neo.org/)
 - [A2A protocol](https://a2a-protocol.org/)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 - [x402 protocol](https://x402.org)

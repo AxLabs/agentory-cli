@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getAddress, type Address, type Hex, type TransactionReceipt } from "viem";
-import { NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, STATE_FILE_NAME } from "./constants.js";
+import { NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, STATE_FILE_NAME, neoxNetworkByChainId } from "./constants.js";
 import type { PublishedMetadata, RegistrationStage, RegistrationState } from "./types.js";
 
 const TERMINAL_STAGES: RegistrationStage[] = ["uri-set", "verified"];
@@ -10,24 +10,34 @@ export function stateFilePath(projectDir = process.cwd()): string {
     return path.join(projectDir, STATE_FILE_NAME);
 }
 
-export function emptyState(projectId: string, registry = NEOX_T4_IDENTITY_REGISTRY): RegistrationState {
+export function emptyState(
+    projectId: string,
+    registry = NEOX_T4_IDENTITY_REGISTRY,
+    chainId = NEOX_T4_CHAIN_ID
+): RegistrationState {
     return {
-        chainId: NEOX_T4_CHAIN_ID,
+        chainId,
         registry,
         projectId,
         stage: "not-started",
     };
 }
 
-export function loadState(projectDir: string, projectId: string, registry: Address): RegistrationState {
+export function loadState(
+    projectDir: string,
+    projectId: string,
+    registry: Address,
+    chainId = NEOX_T4_CHAIN_ID
+): RegistrationState {
+    const network = neoxNetworkByChainId(chainId);
     const file = stateFilePath(projectDir);
     if (!fs.existsSync(file)) {
-        return emptyState(projectId, registry);
+        return emptyState(projectId, registry, chainId);
     }
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as RegistrationState;
-    if (parsed.chainId !== NEOX_T4_CHAIN_ID) {
+    if (parsed.chainId !== chainId) {
         throw new Error(
-            `State chainId ${parsed.chainId} does not match Neo X T4 ${NEOX_T4_CHAIN_ID}`
+            `State chainId ${parsed.chainId} does not match ${network.name} ${chainId}`
         );
     }
     if (getAddress(parsed.registry) !== getAddress(registry)) {

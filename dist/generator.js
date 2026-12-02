@@ -9,7 +9,7 @@ import { generatePackageJson, generateEnvExample, generateRegisterScript, genera
 import { generateSolanaPackageJson, generateSolanaEnv, generateSolanaRegistrationJson, generateSolanaRegisterScript, generateAgentTs as generateSolanaAgentTs, generateSolanaReadme, } from "./templates/solana.js";
 // Monad templates (SDK doesn't support Monad yet)
 import { isMonadChain, generateMonadPackageJson, generateMonadEnv, generateMonadRegisterScript, generateMonadReadme, } from "./templates/monad.js";
-// Neo X T4 templates (SDK doesn't support Neo X; direct viem calls)
+// Neo X templates for T4 and mainnet (SDK doesn't support Neo X; direct viem calls)
 import { isNeoxChain, copyNeoxLibrary, generateNeoxPackageJson, generateNeoxEnvExample, generateNeoxAgentConfig, generateNeoxRegisterEntry, generateNeoxReadme, generateNeoxGitignore, } from "./templates/neox.js";
 // Shared templates (work for both EVM and Solana)
 import { generateA2AServer, generateAgentCard, generateA2AClient } from "./templates/a2a.js";
@@ -89,7 +89,7 @@ async function generateMonadProject(projectPath, answers) {
     await writeFile(projectPath, "README.md", generateMonadReadme(answers, chain));
 }
 /**
- * Generate Neo X T4 project files.
+ * Generate Neo X (T4 or mainnet) project files.
  *
  * Direct contract calls (agent0-sdk does not support Neo X).
  * Registration uses a copied viem library, not the sibling contracts checkout.

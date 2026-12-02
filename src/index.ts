@@ -6,10 +6,11 @@ import { runWizard, hasFeature, isSolanaChain } from "./wizard.js";
 import { generateProject } from "./generator.js";
 import { maybeRegisterWithFourmica } from "./fourmica.js";
 import { readGenerateConfigFile, wizardAnswersFromConfig } from "./generate-from-config.js";
-import { isNeoxChain } from "./neox/constants.js";
 import {
-    NEOX_T4_FAUCET_URL,
+    isNeoxChain,
+    NEOX_MAINNET_WRITES_ENV,
     NEOX_T4_NATIVE_CURRENCY,
+    neoxNetworkByKey,
 } from "./neox/constants.js";
 import type { WizardAnswers } from "./wizard.js";
 
@@ -97,8 +98,14 @@ function printNextSteps(answers: WizardAnswers, isSolana: boolean, neox: boolean
         console.log(chalk.bold.white(`${step}. Fund your wallet with devnet SOL`));
         console.log(chalk.gray("   → https://faucet.solana.com/\n"));
     } else if (neox) {
-        console.log(chalk.bold.white(`${step}. Fund your wallet with Neo X T4 ${NEOX_T4_NATIVE_CURRENCY.symbol}`));
-        console.log(chalk.gray(`   → ${NEOX_T4_FAUCET_URL}\n`));
+        const network = neoxNetworkByKey(answers.chain);
+        if (network.testnet) {
+            console.log(chalk.bold.white(`${step}. Fund your wallet with ${network.name} ${NEOX_T4_NATIVE_CURRENCY.symbol}`));
+            console.log(chalk.gray(`   → ${network.fundingUrl}\n`));
+        } else {
+            console.log(chalk.bold.white(`${step}. Fund your wallet with real ${NEOX_T4_NATIVE_CURRENCY.symbol} on ${network.name}`));
+            console.log(chalk.gray(`   → Bridge from Neo N3: ${network.fundingUrl}\n`));
+        }
     } else {
         console.log(chalk.bold.white(`${step}. Fund the signing wallet`));
         console.log(chalk.gray("   → Use the selected network's native gas token; see the generated README.\n"));
@@ -119,12 +126,20 @@ function printNextSteps(answers: WizardAnswers, isSolana: boolean, neox: boolean
     }
 
     if (neox) {
-        console.log(chalk.bold.white(`${step}. Preflight, register, and verify on Neo X T4`));
+        const network = neoxNetworkByKey(answers.chain);
+        console.log(chalk.bold.white(`${step}. Preflight, register, and verify on ${network.name}`));
         console.log(chalk.cyan("   npm run preflight"));
-        console.log(chalk.cyan("   npm run register"));
+        if (!network.testnet) {
+            console.log(chalk.cyan(`   ${NEOX_MAINNET_WRITES_ENV}=yes npm run register`));
+        } else {
+            console.log(chalk.cyan("   npm run register"));
+        }
         console.log(chalk.cyan("   npm run verify\n"));
         console.log(chalk.gray("   Registration is resumable. A completed project will not mint again."));
-        console.log(chalk.gray("   Explorer: https://xt4scan.ngd.network\n"));
+        if (!network.testnet) {
+            console.log(chalk.gray(`   Mainnet transactions spend real GAS and need ${NEOX_MAINNET_WRITES_ENV}=yes.`));
+        }
+        console.log(chalk.gray(`   Explorer: ${network.explorerUrl}\n`));
     } else {
         console.log(chalk.bold.white(`${step}. Register the agent's Web3 identity`));
         console.log(chalk.cyan("   npm run register\n"));
@@ -171,7 +186,7 @@ async function generateFromAnswers(answers: WizardAnswers, skipInstall: boolean)
 async function main() {
     console.log(chalk.bold.cyan("\n🤖 Agentory CLI\n"));
     console.log(chalk.gray("Create an AI agent project and its Web3 registration flow\n"));
-    console.log(chalk.gray("Primary staging path: Neo X (T4 testnet)\n"));
+    console.log(chalk.gray("Primary path: Neo X (T4 testnet for staging, Neo X Mainnet for production)\n"));
 
     try {
         const { configPath, skipInstall } = parseArgs(process.argv.slice(2));

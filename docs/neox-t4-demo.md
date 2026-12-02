@@ -120,3 +120,14 @@ NEOFS_BEARER_TOKEN=
 `NEOFS_REST_GATEWAY` uploads with `POST /v1/objects/{containerId}`. `NEOFS_PUBLIC_GATEWAY` must allow an unauthenticated HTTPS GET of `/v1/objects/{containerId}/by_id/{objectId}`. Never commit the bearer token or reuse the Neo X EVM key as a NeoFS credential.
 
 For a project that has not yet completed registration, rerun `npm run preflight` and `npm run register` after changing `metadataStorage`. Do not delete `.registration-state.json`; it is what prevents duplicate minting.
+
+## Neo X Mainnet
+
+The same flow registers on Neo X Mainnet for Agentory production. Differences from the T4 demo:
+
+- Set `"chain": "neox-mainnet"` in the generate config. The generated `src/agent-config.ts` pins `chainId: 47763` and the mainnet Identity Registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`. `CHAIN_ID` in `.env` can repeat that value but cannot switch networks.
+- Fund the signer with real GAS on Neo X Mainnet. Bridge it from Neo N3 with the [official Neo X bridge](https://xbridge.neo.org/). Registration sends two transactions.
+- Set `AGENTORY_API_BASE_URL=https://agentory.xyz`. The origin is still never inferred from the chain.
+- `npm run preflight` is read-only and works without any opt-in.
+- `npm run register` refuses to send a transaction until `NEOX_MAINNET_WRITES=yes` is set. Run it as `NEOX_MAINNET_WRITES=yes npm run register`. Leave the variable out of `.env` between registrations.
+- Transactions are linked to the [Neo X Mainnet explorer](https://xexplorer.neo.org/). After indexing, the agent appears on [Agentory](https://agentory.xyz).
