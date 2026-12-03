@@ -45,8 +45,6 @@ export declare const NEOX_T4_NATIVE_CURRENCY: {
  */
 export declare const NEOX_MIN_PRIORITY_FEE_WEI: bigint;
 export declare const REGISTRATION_V1_TYPE = "https://eips.ethereum.org/EIPS/eip-8004#registration-v1";
-/** 1x1 PNG so fixtures do not depend on a hosted image URL. */
-export declare const DEFAULT_FIXTURE_IMAGE_URI = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 export declare const STATE_FILE_NAME = ".registration-state.json";
 export declare const RESULT_FILE_NAME = "registration-result.json";
 export declare const NEOX_NETWORKS: Readonly<Record<NeoxChainKey, NeoxNetwork>>;
