@@ -127,7 +127,7 @@ async function broadcastRegister(deps, state) {
     console.log(`  ${explorerTxUrl(hash, state.chainId)}`);
     const receipt = await waitForReceipt(deps.publicClient, hash);
     const registered = decodeRegisteredFromReceipt(receipt, deps.registry);
-    console.log(`  Minted agentId ${registered.agentIdDecimal} (agent ID 0 is valid)`);
+    console.log(`  Minted agent ID ${registered.agentIdDecimal}`);
     return persistMinted(deps.projectDir, pending, {
         agentId: registered.agentIdDecimal,
         owner: registered.owner,

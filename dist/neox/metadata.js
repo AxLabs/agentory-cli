@@ -100,13 +100,14 @@ export function agentIdForMetadataJson(agentId) {
 }
 export function buildRegistrationMetadata(config, agentId, registry, chainId = NEOX_T4_CHAIN_ID) {
     const services = normalizeAgentServices(config.services ?? []);
+    const image = config.image?.trim();
     return {
         type: REGISTRATION_V1_TYPE,
         name: config.name,
         description: config.description,
-        image: config.image,
+        ...(image ? { image } : {}),
         services,
-        active: false,
+        active: config.active ?? true,
         x402Support: false,
         supportedTrust: [],
         registrations: [

@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasFeature } from "../wizard.js";
-import { DEFAULT_FIXTURE_IMAGE_URI, NEOX_MAINNET_WRITES_ENV, NEOX_T4_IDENTITY_REGISTRY, NEOX_T4_NATIVE_CURRENCY, neoxNetworkByKey, } from "../neox/constants.js";
+import { NEOX_MAINNET_WRITES_ENV, NEOX_T4_IDENTITY_REGISTRY, NEOX_T4_NATIVE_CURRENCY, neoxNetworkByKey, } from "../neox/constants.js";
 import { buildNeoxRegistrationServices } from "../neox-registration-services.js";
 export { isNeoxChain, NEOX_MAINNET_CHAIN_KEY, NEOX_T4_CHAIN_KEY, NEOX_T4_CHAIN_ID, NEOX_T4_IDENTITY_REGISTRY, } from "../neox/constants.js";
 /**
@@ -145,7 +145,7 @@ ${mainnetGuard}${storage}
 `;
 }
 export function generateNeoxAgentConfig(answers) {
-    const image = answers.agentImage?.trim() || DEFAULT_FIXTURE_IMAGE_URI;
+    const image = answers.agentImage?.trim();
     const projectId = answers.agentName.toLowerCase().replace(/\s+/g, "-");
     const services = buildNeoxRegistrationServices(answers);
     const network = neoxNetworkByKey(answers.chain);
@@ -164,8 +164,10 @@ import { ${registryConstant} } from "./neox/constants.js";
 export const AGENT_PROJECT_CONFIG: AgentProjectConfig = {
   name: ${JSON.stringify(answers.agentName)},
   description: ${JSON.stringify(answers.agentDescription)},
-  image: ${JSON.stringify(image)},
-  projectId: ${JSON.stringify(projectId)},
+${image ? `  image: ${JSON.stringify(image)},
+` : ""}  projectId: ${JSON.stringify(projectId)},
+  /** Written to metadata as ERC-8004 \`active\`. Set false while your services are not serving yet. */
+  active: true,
   /** ${network.name}. Generate a new project to change networks. */
   chainId: ${network.chainId},
   registry: ${registryConstant},
@@ -307,7 +309,7 @@ Endpoints are self-declared — deploy or configure the real public URLs before 
 After Agentory indexes the registration, find and inspect the agent in [${agentoryName}](${AGENTORY_SITE_BY_NETWORK[network.key]}).
 The ${network.name} explorer confirms transactions; ${agentoryName} confirms that the agent has been indexed for discovery.
 
-${userUri ? "Your user-managed metadata is responsible for all ERC-8004 fields and the exact registration reference." : "Compact metadata also sets `active: false`, `x402Support: false`, and `supportedTrust: []`."}
+${userUri ? "Your user-managed metadata is responsible for all ERC-8004 fields and the exact registration reference." : "Compact metadata also sets `active` from `src/agent-config.ts` (true by default), `x402Support: false`, and `supportedTrust: []`. The image is included only when you provide one."}
 
 ## 6. Verify
 

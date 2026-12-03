@@ -148,7 +148,8 @@ describe("metadata encoding and readback", () => {
         const metadata = buildRegistrationMetadata(CONFIG, 0n, REGISTRY);
         expect(metadata.type).toContain("registration-v1");
         expect(metadata.services).toEqual(CONFIG.services);
-        expect(metadata.active).toBe(false);
+        expect(metadata.image).toBe(CONFIG.image);
+        expect(metadata.active).toBe(true);
         expect(metadata.x402Support).toBe(false);
         expect(metadata.supportedTrust).toEqual([]);
         expect(metadata.registrations[0]).toEqual({
@@ -162,6 +163,24 @@ describe("metadata encoding and readback", () => {
         expect(decoded).toEqual(metadata);
         expect(registrationRefMatches(decoded, 0n, REGISTRY)).toBe(true);
         expect(parseAgentId(decoded.registrations[0].agentId)).toBe(0n);
+    });
+
+    it("omits a missing image and honours active: false", () => {
+        const { image: _image, ...withoutImage } = CONFIG;
+        const metadata = buildRegistrationMetadata({ ...withoutImage, active: false }, 1n, REGISTRY);
+        expect("image" in metadata).toBe(false);
+        expect(metadata.active).toBe(false);
+        expect(Object.keys(metadata)).toEqual([
+            "type",
+            "name",
+            "description",
+            "services",
+            "active",
+            "x402Support",
+            "supportedTrust",
+            "registrations",
+        ]);
+        expect(metadata.registrations[0].agentId).toBe(1);
     });
 
     it("rejects malformed, noncanonical, and non-JSON inline metadata", () => {

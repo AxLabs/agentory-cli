@@ -20,8 +20,14 @@ export interface AgentService {
 export interface AgentProjectConfig {
     name: string;
     description: string;
-    image: string;
+    /** Optional image URL. Omitted from metadata when not set. */
+    image?: string;
     projectId: string;
+    /**
+     * ERC-8004 `active` flag written into registration metadata. Defaults to true.
+     * Set false while the agent's declared services are not serving yet.
+     */
+    active?: boolean;
     chainId?: number;
     registry?: Address;
     rpcUrl?: string;
@@ -51,9 +57,9 @@ export interface AgentRegistrationMetadata {
     type: string;
     name: string;
     description: string;
-    image: string;
+    image?: string;
     services: AgentService[];
-    active: false;
+    active: boolean;
     x402Support: false;
     supportedTrust: [];
     registrations: RegistrationRecord[];

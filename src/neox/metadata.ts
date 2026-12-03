@@ -113,19 +113,20 @@ export function agentIdForMetadataJson(agentId: bigint): number | string {
 }
 
 export function buildRegistrationMetadata(
-    config: Pick<AgentProjectConfig, "name" | "description" | "image" | "services">,
+    config: Pick<AgentProjectConfig, "name" | "description" | "image" | "services" | "active">,
     agentId: bigint,
     registry: string,
     chainId = NEOX_T4_CHAIN_ID
 ): AgentRegistrationMetadata {
     const services = normalizeAgentServices(config.services ?? []);
+    const image = config.image?.trim();
     return {
         type: REGISTRATION_V1_TYPE,
         name: config.name,
         description: config.description,
-        image: config.image,
+        ...(image ? { image } : {}),
         services,
-        active: false,
+        active: config.active ?? true,
         x402Support: false,
         supportedTrust: [],
         registrations: [

@@ -238,6 +238,20 @@ describe("Neo X generator service declarations", () => {
         expect(configSource).not.toContain('"name": "MCP"');
     });
 
+    it("declares the agent active and leaves out the image when none is given", () => {
+        const configSource = generateNeoxAgentConfig(baseAnswers({ agentImage: "" }));
+        expect(configSource).toContain("active: true,");
+        expect(configSource).not.toContain("image:");
+        expect(configSource).not.toContain("data:image/png");
+    });
+
+    it("keeps a provided image", () => {
+        const configSource = generateNeoxAgentConfig(
+            baseAnswers({ agentImage: "https://example.com/agent.png" })
+        );
+        expect(configSource).toContain('image: "https://example.com/agent.png",');
+    });
+
     it("emits A2A service aligned with agent-card path", () => {
         const configSource = generateNeoxAgentConfig(
             baseAnswers({
