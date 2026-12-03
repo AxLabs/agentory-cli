@@ -114,6 +114,14 @@ function getDefaultX402Provider(chainKey?: ChainKey | SolanaChainKey): X402Provi
     return chainConfig.x402DefaultProvider ?? chainConfig.x402Providers?.[0];
 }
 
+/**
+ * Neo X metadata leaves `image` out when it is empty, so no placeholder is offered there.
+ * Other targets keep their existing example default.
+ */
+export function defaultAgentImage(chain?: string): string {
+    return isNeoxChain(chain ?? "") ? "" : "https://example.com/agent.png";
+}
+
 export async function runWizard(): Promise<WizardAnswers> {
     console.log("\n");
 
@@ -135,12 +143,6 @@ export async function runWizard(): Promise<WizardAnswers> {
             name: "agentDescription",
             message: "Agent description:",
             default: "test agent created with Agentory",
-        },
-        {
-            type: "input",
-            name: "agentImage",
-            message: "Agent image URL:",
-            default: "https://example.com/agent.png",
         },
         {
             type: "list",
@@ -168,6 +170,15 @@ export async function runWizard(): Promise<WizardAnswers> {
                         };
                     }),
             ],
+        },
+        {
+            type: "input",
+            name: "agentImage",
+            message: (ans?: Partial<RawAnswers>) =>
+                isNeoxChain(ans?.chain ?? "")
+                    ? "Agent image URL (optional, press Enter to skip):"
+                    : "Agent image URL:",
+            default: (ans?: Partial<RawAnswers>) => defaultAgentImage(ans?.chain),
         },
         {
             type: "input",

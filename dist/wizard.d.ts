@@ -44,4 +44,9 @@ export declare const EVM_METADATA_STORAGE_CHOICES: readonly [{
     readonly value: "uri";
 }];
 export declare const DEFAULT_EVM_METADATA_STORAGE: "inline";
+/**
+ * Neo X metadata leaves `image` out when it is empty, so no placeholder is offered there.
+ * Other targets keep their existing example default.
+ */
+export declare function defaultAgentImage(chain?: string): string;
 export declare function runWizard(): Promise<WizardAnswers>;
