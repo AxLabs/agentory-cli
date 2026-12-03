@@ -20,6 +20,7 @@ import { emptyState } from "../src/neox/state.js";
 import type { AgentProjectConfig, RegistrationState } from "../src/neox/types.js";
 import { verifyOnChain } from "../src/neox/verify.js";
 import type { WizardAnswers } from "../src/wizard.js";
+import { defaultAgentImage } from "../src/wizard.js";
 import { generateNeoxAgentConfig } from "../src/templates/neox.js";
 import { removeTestProject } from "./utils/test-output.js";
 
@@ -243,6 +244,12 @@ describe("Neo X generator service declarations", () => {
         expect(configSource).toContain("active: true,");
         expect(configSource).not.toContain("image:");
         expect(configSource).not.toContain("data:image/png");
+    });
+
+    it("offers no placeholder image for Neo X in the wizard", () => {
+        expect(defaultAgentImage("neox-mainnet")).toBe("");
+        expect(defaultAgentImage("neox-t4")).toBe("");
+        expect(defaultAgentImage("base-mainnet")).toBe("https://example.com/agent.png");
     });
 
     it("keeps a provided image", () => {
