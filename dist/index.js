@@ -2,11 +2,13 @@
 import chalk from "chalk";
 import ora from "ora";
 import { execSync } from "child_process";
+import path from "path";
 import { runWizard, hasFeature, isSolanaChain } from "./wizard.js";
 import { generateProject } from "./generator.js";
 import { maybeRegisterWithFourmica } from "./fourmica.js";
 import { readGenerateConfigFile, wizardAnswersFromConfig } from "./generate-from-config.js";
 import { isNeoxChain, NEOX_MAINNET_WRITES_ENV, NEOX_T4_NATIVE_CURRENCY, neoxNetworkByKey, } from "./neox/constants.js";
+import { GENERATED_KEY_FILE } from "./wallet.js";
 function parseArgs(argv) {
     const args = { configPath: "", skipInstall: false };
     for (let i = 0; i < argv.length; i++) {
@@ -49,15 +51,25 @@ function printNextSteps(answers, isSolana, neox) {
         step++;
     }
     if (answers.generatedPrivateKey) {
+        const keyLocation = neox
+            ? GENERATED_KEY_FILE
+            : `.env (${isSolana ? "SOLANA_PRIVATE_KEY" : "PRIVATE_KEY"})`;
         console.log(chalk.bold.white(`${step}. Back up your wallet`));
         console.log(chalk.yellow("   ⚠️  A new wallet was generated"));
         console.log(chalk.gray(`   Address: ${answers.agentWallet}`));
-        console.log(chalk.gray("   → Keep the key in a gitignored file; never commit it.\n"));
+        console.log(chalk.gray(`   Key:     ${path.join(answers.projectDir, keyLocation)}`));
+        console.log(chalk.gray("   → The file is gitignored and readable only by you (mode 0600)."));
+        console.log(chalk.gray("   → Back it up before funding the address; never commit it.\n"));
         step++;
     }
     console.log(chalk.bold.white(`${step}. Configure environment`));
     if (neox) {
-        console.log(chalk.gray("   - Set PRIVATE_KEY or PRIVATE_KEY_FILE"));
+        if (answers.generatedPrivateKey) {
+            console.log(chalk.gray(`   - PRIVATE_KEY_FILE=${GENERATED_KEY_FILE} is already set in .env`));
+        }
+        else {
+            console.log(chalk.gray("   - Set PRIVATE_KEY or PRIVATE_KEY_FILE"));
+        }
         console.log(chalk.gray("   - Optional: RPC_URL, IDENTITY_REGISTRY"));
         if (answers.metadataStorage === "neofs") {
             console.log(chalk.gray("   - Set NEOFS_REST_GATEWAY, NEOFS_CONTAINER_ID, and NEOFS_PUBLIC_GATEWAY"));
