@@ -18,6 +18,7 @@ import {
     neoxNetworkByKey,
 } from "../neox/constants.js";
 import { buildNeoxRegistrationServices } from "../neox-registration-services.js";
+import { PUBLIC_HOST_PLACEHOLDER } from "../neox/services.js";
 import { GENERATED_KEY_FILE } from "../wallet.js";
 
 export {
@@ -341,7 +342,8 @@ Address shown by \`npm run preflight\`. Faucet: ${network.fundingUrl}`}
 
 Checks \`eth_chainId === ${network.chainId}\`, registry bytecode, \`name()\` / \`getVersion()\`,
 GAS balance, simulates the next call, and quotes fees from the Neo X RPC
-(minimum 20 gwei priority fee). No transaction is sent.
+(minimum 20 gwei priority fee). No transaction is sent. It also warns when a
+service endpoint in \`src/agent-config.ts\` still contains the \`${PUBLIC_HOST_PLACEHOLDER}\` placeholder.
 
 \`\`\`bash
 npm run preflight
@@ -363,6 +365,7 @@ This:
 
 ${userUri ? "Selected capabilities must already be present in the user-managed registration metadata. Keep them aligned with `services` in `src/agent-config.ts`; the CLI does not add or rewrite them." : "Selected capabilities are declared under `services` in registration-v1 metadata (see `src/agent-config.ts`)."}
 Endpoints are self-declared — deploy or configure the real public URLs before registering.
+Registration refuses, before minting or uploading, while any endpoint still contains \`${PUBLIC_HOST_PLACEHOLDER}\`.
 After Agentory indexes the registration, find and inspect the agent in [${agentoryName}](${AGENTORY_SITE_BY_NETWORK[network.key]}).
 The ${network.name} explorer confirms transactions; ${agentoryName} confirms that the agent has been indexed for discovery.
 

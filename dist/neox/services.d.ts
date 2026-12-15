@@ -20,5 +20,12 @@ export declare function validateRegistrationServiceEndpoint(serviceName: string,
     message: string;
 };
 export declare function normalizeAgentServices(services: readonly AgentService[] | undefined): AgentService[];
+/** Host placeholder in scaffolded endpoints. Registration refuses while any service still contains it. */
+export declare const PUBLIC_HOST_PLACEHOLDER = "YOUR_PUBLIC_HOST";
 export declare function defaultA2aAgentCardEndpoint(): string;
+/** Services whose endpoint still contains the scaffolded public host placeholder. */
+export declare function findPlaceholderServices(services: readonly AgentService[] | undefined): AgentService[];
+export declare function describePlaceholderServices(services: readonly AgentService[]): string;
+/** Throws before registration writes anything while a placeholder endpoint is configured. */
+export declare function assertNoPlaceholderServices(services: readonly AgentService[] | undefined): void;
 export declare function servicesMetadataEquals(actual: AgentService[], expected: AgentService[]): boolean;

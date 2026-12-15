@@ -94,6 +94,8 @@ export interface PreflightReport {
     nextAction: "register" | "setAgentURI" | "already-complete";
     agentId?: string;
     estimatedFeeWei: bigint;
+    /** Configured services whose endpoint still contains the scaffolded host placeholder. */
+    placeholderServices?: AgentService[];
 }
 export interface VerificationResult {
     agentId: string;
