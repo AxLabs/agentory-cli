@@ -196,8 +196,29 @@ export function normalizeAgentServices(services: readonly AgentService[] | undef
     return normalized;
 }
 
+/** Host placeholder in scaffolded endpoints. Registration refuses while any service still contains it. */
+export const PUBLIC_HOST_PLACEHOLDER = "YOUR_PUBLIC_HOST";
+
 export function defaultA2aAgentCardEndpoint(): string {
-    return "https://YOUR_PUBLIC_HOST/.well-known/agent-card.json";
+    return `https://${PUBLIC_HOST_PLACEHOLDER}/.well-known/agent-card.json`;
+}
+
+/** Services whose endpoint still contains the scaffolded public host placeholder. */
+export function findPlaceholderServices(services: readonly AgentService[] | undefined): AgentService[] {
+    return (services ?? []).filter((service) => service.endpoint.includes(PUBLIC_HOST_PLACEHOLDER));
+}
+
+export function describePlaceholderServices(services: readonly AgentService[]): string {
+    const list = services.map((service) => `${service.name} (${service.endpoint})`).join(", ");
+    return `Service endpoint still uses the ${PUBLIC_HOST_PLACEHOLDER} placeholder: ${list}. Edit services in src/agent-config.ts to point at your public URL.`;
+}
+
+/** Throws before registration writes anything while a placeholder endpoint is configured. */
+export function assertNoPlaceholderServices(services: readonly AgentService[] | undefined): void {
+    const placeholders = findPlaceholderServices(services);
+    if (placeholders.length > 0) {
+        throw new Error(`${describePlaceholderServices(placeholders)} Registration refused; nothing was sent.`);
+    }
 }
 
 export function servicesMetadataEquals(actual: AgentService[], expected: AgentService[]): boolean {

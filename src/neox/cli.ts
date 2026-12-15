@@ -98,6 +98,7 @@ export async function runNeoxRegistrationCli(
             signer: account.address,
             state,
             uriForEstimate,
+            services: config.services,
         });
         console.log(formatPreflight(report));
         console.log("");

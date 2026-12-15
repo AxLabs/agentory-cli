@@ -3,6 +3,7 @@ import { IDENTITY_REGISTRY_ABI } from "./abi.js";
 import { NEOX_T4_CHAIN_ID, NEOX_T4_NATIVE_CURRENCY, neoxNetworkByChainId, } from "./constants.js";
 import { formatGas, getNeoxFees, quoteFee } from "./fees.js";
 import { parseAgentId } from "./metadata.js";
+import { describePlaceholderServices, findPlaceholderServices } from "./services.js";
 import { hasMinted, isComplete } from "./state.js";
 export async function readChainId(client) {
     return client.getChainId();
@@ -110,6 +111,7 @@ export async function runPreflight(args) {
         await simulateSetAgentURI(args.client, args.registry, args.signer, agentId, uri);
         gasEstimate = await estimateSetAgentURIGas(args.client, args.registry, args.signer, agentId, uri);
     }
+    const placeholderServices = findPlaceholderServices(args.services);
     const quoted = action === "already-complete" ? fees : quoteFee(fees, gasEstimate);
     const estimatedFeeWei = quoted.estimatedFeeWei ?? 0n;
     return {
@@ -124,6 +126,7 @@ export async function runPreflight(args) {
         nextAction: action,
         agentId: args.state.agentId,
         estimatedFeeWei,
+        ...(placeholderServices.length > 0 ? { placeholderServices } : {}),
     };
 }
 export function formatPreflight(report) {
@@ -149,6 +152,10 @@ export function formatPreflight(report) {
     }
     if (report.balanceWei === 0n) {
         lines.push("  Warning: signer has 0 GAS; writes will fail until the address is funded.");
+    }
+    if (report.placeholderServices && report.placeholderServices.length > 0) {
+        lines.push(`  Warning: ${describePlaceholderServices(report.placeholderServices)}`);
+        lines.push("           npm run register refuses until every placeholder is replaced.");
     }
     return lines.join("\n");
 }

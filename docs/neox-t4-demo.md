@@ -64,6 +64,8 @@ npm run preflight
 
 Preflight verifies chain ID `12227332`, the registry at `0x8004A818BFB912233c491871b3d84c89A494BD9e`, signer balance, contract reads, and the next transaction simulation. It never uploads or sends a transaction.
 
+Preflight and `npm run dry-run` also warn about any service endpoint in `src/agent-config.ts` that still contains the `YOUR_PUBLIC_HOST` placeholder. An A2A project gets that placeholder when no public Agent Card URL was given. `npm run register` refuses before minting or uploading until every placeholder is replaced with a real public URL.
+
 ## 5. Register
 
 ```bash

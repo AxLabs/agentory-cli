@@ -8,7 +8,7 @@ import { CHAINS, TRUST_MODELS } from "./config.js";
 import { isSolanaChain } from "./config-solana.js";
 import { isNeoxChain } from "./neox/constants.js";
 import { validateRegistrationMetadataUri } from "./neox/metadata.js";
-import { defaultA2aAgentCardEndpoint, parseOasfTaxonomyInput, validateOptionalRegistrationServiceEndpoint, validateRegistrationServiceEndpoint, } from "./neox/services.js";
+import { defaultA2aAgentCardEndpoint, PUBLIC_HOST_PLACEHOLDER, parseOasfTaxonomyInput, validateOptionalRegistrationServiceEndpoint, validateRegistrationServiceEndpoint, } from "./neox/services.js";
 function getAvailableDir(baseDir) {
     if (baseDir === ".")
         return baseDir;
@@ -216,7 +216,7 @@ export async function runWizard() {
         {
             type: "input",
             name: "a2aEndpoint",
-            message: "Public A2A Agent Card URL for registration metadata:",
+            message: `Public A2A Agent Card URL for registration metadata (replace ${PUBLIC_HOST_PLACEHOLDER} later in src/agent-config.ts; register refuses until then):`,
             default: defaultA2aAgentCardEndpoint(),
             when: (ans) => isNeoxChain(ans.chain ?? "") && (ans.features?.includes("a2a") ?? false),
             validate: (input) => {
