@@ -145,11 +145,11 @@ async function main() {
     // =========================================================================
     console.log("\n🖥️  Phase 3: Server Setup\n");
 
-    // Create .env file
+    // Create .env file. OPENAI_API_KEY is left unset on purpose: the agent
+    // must answer with its "LLM not configured" reply instead of calling OpenAI.
     writeFileSync(
         `${TEST_DIR}/.env`,
         `
-OPENAI_API_KEY=sk-test-fake-key
 PRIVATE_KEY=0x0000000000000000000000000000000000000000000000000000000000000001
 PORT=${PORT}
 A2A_SERVER_URL=http://localhost:${PORT}
@@ -161,7 +161,7 @@ A2A_SERVER_URL=http://localhost:${PORT}
             cwd: TEST_DIR,
             stdio: ["ignore", "pipe", "pipe"],
             detached: true,
-            env: { ...process.env, PORT: String(PORT) },
+            env: { ...process.env, PORT: String(PORT), OPENAI_API_KEY: "" },
         });
 
         await new Promise<void>((resolve, reject) => {
@@ -219,7 +219,7 @@ A2A_SERVER_URL=http://localhost:${PORT}
         }
     });
 
-    await test("a2a:test runs and passes discovery", () => {
+    await test("a2a:test passes every check without an LLM key", () => {
         const output = execSync("npx tsx src/a2a-client.ts --test 2>&1 || true", {
             cwd: TEST_DIR,
             encoding: "utf-8",
@@ -229,8 +229,76 @@ A2A_SERVER_URL=http://localhost:${PORT}
         if (!output.includes("[PASS] Agent Discovery")) {
             throw new Error("Discovery test did not pass");
         }
-        if (!output.includes("tests passed")) {
-            throw new Error("Test summary not shown");
+        if (!output.includes("5/5 tests passed")) {
+            throw new Error(`Not every client test passed:\n${output}`);
+        }
+    });
+
+    await test("agent card declares A2A v0.3", async () => {
+        const card = await (await fetch(`http://localhost:${PORT}/.well-known/agent-card.json`)).json();
+        if (card.protocolVersion !== "0.3.0") throw new Error(`protocolVersion: ${card.protocolVersion}`);
+        if (card.preferredTransport !== "JSONRPC") throw new Error(`preferredTransport: ${card.preferredTransport}`);
+        if (card.url !== `http://localhost:${PORT}/a2a`) throw new Error(`url: ${card.url}`);
+    });
+
+    await test("message/send accepts a v0.3 message and returns a v0.3 Task", async () => {
+        const response = await fetch(`http://localhost:${PORT}/a2a`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: "v03",
+                method: "message/send",
+                params: {
+                    message: {
+                        kind: "message",
+                        messageId: "msg-v03",
+                        role: "user",
+                        parts: [{ kind: "text", text: "ping-v03" }],
+                    },
+                },
+            }),
+        });
+        const body = await response.json();
+        const task = body.result;
+        if (!task || task.kind !== "task") throw new Error(`Expected a Task: ${JSON.stringify(body)}`);
+        if (task.status?.state !== "completed") throw new Error(`state: ${task.status?.state}`);
+        if (!task.status.timestamp) throw new Error("status.timestamp missing");
+        const reply = task.status.message;
+        if (reply?.kind !== "message" || reply.role !== "agent" || !reply.messageId) {
+            throw new Error(`Bad status.message: ${JSON.stringify(reply)}`);
+        }
+        if (!reply.parts?.[0]?.text?.includes("ping-v03")) {
+            throw new Error(`Reply did not see the v0.3 text part: ${JSON.stringify(reply)}`);
+        }
+        if (task.history?.[0]?.messageId !== "msg-v03") throw new Error("history does not hold the user message");
+        if (task.artifacts?.[0]?.parts?.[0]?.kind !== "text") throw new Error("artifact text part missing");
+
+        const fetched = await (
+            await fetch(`http://localhost:${PORT}/a2a`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tasks/get", params: { id: task.id } }),
+            })
+        ).json();
+        if (fetched.result?.id !== task.id) throw new Error(`tasks/get failed: ${JSON.stringify(fetched)}`);
+    });
+
+    await test("message/send still accepts the older type: text parts", async () => {
+        const body = await (
+            await fetch(`http://localhost:${PORT}/a2a`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 3,
+                    method: "message/send",
+                    params: { message: { role: "user", parts: [{ type: "text", text: "ping-legacy" }] } },
+                }),
+            })
+        ).json();
+        if (!body.result?.status?.message?.parts?.[0]?.text?.includes("ping-legacy")) {
+            throw new Error(`Legacy text was not read: ${JSON.stringify(body)}`);
         }
     });
 

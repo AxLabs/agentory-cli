@@ -72,8 +72,8 @@ import { ${x402SchemeClass} } from '${x402SchemePackage}/exact/server';`
         : "";
 
     const streamingImport = answers.a2aStreaming
-        ? `import { streamResponse, type AgentMessage } from './agent.js';`
-        : `import { generateResponse, type AgentMessage } from './agent.js';`;
+        ? `import { generateResponse, isLlmConfigured, streamResponse, type AgentMessage } from './agent.js';`
+        : `import { generateResponse, isLlmConfigured, type AgentMessage } from './agent.js';`;
 
     // Determine which facilitator is being used for the comment
     const facilitatorComment =
@@ -178,24 +178,126 @@ app.use(
 `
         : "";
 
+    const llmStreamingCall = answers.a2aStreaming
+        ? `
+// ============================================================================
+// message/stream (Server-Sent Events)
+// ============================================================================
+
+/**
+ * Handle message/stream: run the agent and stream A2A v0.3 events over SSE.
+ *
+ * Each SSE \`data:\` line is a complete JSON-RPC response whose result is, in order:
+ * 1. the Task (state 'submitted')
+ * 2. a TaskStatusUpdateEvent (state 'working')
+ * 3. TaskArtifactUpdateEvents carrying the reply text in chunks (append, lastChunk)
+ * 4. a final TaskStatusUpdateEvent (state 'completed' or 'failed', final: true)
+ */
+async function handleMessageStream(params: unknown, id: JsonRpcId, res: Response) {
+  // Validate before switching to SSE so bad params get a plain JSON-RPC error.
+  const { contextId, taskId, userText, userMessage } = parseSendParams(params);
+  const history = conversationHistory.get(contextId) || [];
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+
+  let clientGone = false;
+  res.on('close', () => {
+    clientGone = true;
+  });
+  const send = (result: unknown) => {
+    if (!clientGone) res.write(\`data: \${JSON.stringify({ jsonrpc: '2.0', id, result })}\\n\\n\`);
+  };
+
+  const task: Task = {
+    kind: 'task',
+    id: taskId,
+    contextId,
+    status: { state: 'submitted', timestamp: now() },
+    history: [userMessage],
+    artifacts: [],
+  };
+  tasks.set(taskId, task);
+  send(task);
+
+  task.status = { state: 'working', timestamp: now() };
+  send(statusUpdate(task, false));
+
+  const artifactId = uuidv4();
+  let chunksSent = 0;
+  const sendChunk = (text: string, lastChunk: boolean) => {
+    send({
+      kind: 'artifact-update',
+      taskId,
+      contextId,
+      artifact: { artifactId, name: 'response', parts: [{ kind: 'text', text }] },
+      append: chunksSent > 0,
+      lastChunk,
+    });
+    chunksSent++;
+  };
+
+  try {
+    let fullResponse = '';
+    // Hold one chunk back so the last one can be marked lastChunk: true.
+    let pending: string | null = null;
+    for await (const chunk of streamResponse(userText, history)) {
+      if (clientGone || isCanceled(task)) break;
+      fullResponse += chunk;
+      if (pending !== null) sendChunk(pending, false);
+      pending = chunk;
+    }
+
+    if (!isCanceled(task)) {
+      if (pending !== null) sendChunk(pending, true);
+      rememberTurn(contextId, history, userText, fullResponse);
+      completeTask(task, fullResponse, artifactId);
+    }
+  } catch (error) {
+    failTask(task, error);
+  }
+
+  send(statusUpdate(task, true));
+  res.end();
+}
+
+function statusUpdate(task: Task, final: boolean) {
+  return {
+    kind: 'status-update' as const,
+    taskId: task.id,
+    contextId: task.contextId,
+    status: task.status,
+    final,
+  };
+}
+`
+        : "";
+
     return `/**
  * A2A (Agent-to-Agent) Server
- * 
- * This server implements the A2A protocol for agent communication.
- * Learn more: https://a2a-protocol.org/
- * 
+ *
+ * Implements the JSON-RPC transport of the A2A protocol v0.3.
+ * Spec: https://a2a-protocol.org/v0.3.0/specification/
+ *
  * Endpoints:
  * - GET  /.well-known/agent-card.json  → Agent discovery card
  * - POST /a2a                          → JSON-RPC 2.0 endpoint
- * 
+ *
  * Supported methods:
- * - message/send   → Send a message and get a response
- * - tasks/get      → Get status of a previous task
+ * - message/send   → Send a message; returns a completed (or failed) Task${
+     answers.a2aStreaming ? "\n * - message/stream → Send a message; streams Task updates as Server-Sent Events" : ""
+ }
+ * - tasks/get      → Get a previous task by id
  * - tasks/cancel   → Cancel a running task
+ *
+ * Set PUBLIC_URL (for example https://agent.example.org) when the server is
+ * reachable at a public address: the served agent card then points there.
  */
 
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import fs from 'node:fs/promises';
 import { v4 as uuidv4 } from 'uuid';
 ${streamingImport}
@@ -204,31 +306,214 @@ ${x402Import}
 const app = express();
 app.use(express.json());
 
+// Answer malformed JSON bodies with a JSON-RPC parse error instead of an HTML page.
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+  }
+  next(err);
+});
+
 // Resolve agent card path once for reliability across runtimes.
 const agentCardUrl = new URL('../.well-known/agent-card.json', import.meta.url);
+
+const PORT = process.env.PORT || 3000;
+
+// ============================================================================
+// A2A v0.3 Types
+// https://a2a-protocol.org/v0.3.0/specification/
+// ============================================================================
+
+type TaskState =
+  | 'submitted'
+  | 'working'
+  | 'input-required'
+  | 'completed'
+  | 'canceled'
+  | 'failed'
+  | 'rejected'
+  | 'auth-required'
+  | 'unknown';
+
+interface TextPart {
+  kind: 'text';
+  text: string;
+  metadata?: Record<string, unknown>;
+}
+
+type Part =
+  | TextPart
+  | { kind: 'file'; file: Record<string, unknown>; metadata?: Record<string, unknown> }
+  | { kind: 'data'; data: Record<string, unknown>; metadata?: Record<string, unknown> };
+
+interface Message {
+  kind: 'message';
+  messageId: string;
+  role: 'user' | 'agent';
+  parts: Part[];
+  contextId?: string;
+  taskId?: string;
+  referenceTaskIds?: string[];
+  metadata?: Record<string, unknown>;
+}
+
+interface TaskStatus {
+  state: TaskState;
+  message?: Message;
+  timestamp?: string;
+}
+
+interface Artifact {
+  artifactId: string;
+  name?: string;
+  description?: string;
+  parts: Part[];
+}
+
+interface Task {
+  kind: 'task';
+  id: string;
+  contextId: string;
+  status: TaskStatus;
+  history?: Message[];
+  artifacts?: Artifact[];
+  metadata?: Record<string, unknown>;
+}
+
+type JsonRpcId = string | number | null;
+
+/** JSON-RPC error codes used by A2A v0.3 */
+const ErrorCode = {
+  InvalidRequest: -32600,
+  MethodNotFound: -32601,
+  InvalidParams: -32602,
+  Internal: -32603,
+  TaskNotFound: -32001,
+  TaskNotCancelable: -32002,
+} as const;
+
+class A2AError extends Error {
+  constructor(public code: number, message: string) {
+    super(message);
+  }
+}
 
 // ============================================================================
 // In-Memory Storage
 // In production, replace with a database (Redis, PostgreSQL, etc.)
 // ============================================================================
 
-/**
- * Task storage - tracks all tasks and their current state
- * A task represents a single request/response interaction
- */
-const tasks = new Map<string, {
-  id: string;
-  contextId: string;
-  status: 'submitted' | 'working' | 'input-required' | 'completed' | 'failed' | 'canceled';
-  messages: Array<{ role: 'user' | 'agent'; parts: Array<{ type: 'text'; text: string }> }>;
-  artifacts: Array<{ name: string; parts: Array<{ type: 'text'; text: string }> }>;
-}>();
+/** Task storage: every message/send creates one task */
+const tasks = new Map<string, Task>();
 
 /**
  * Conversation history storage - maintains context across messages
- * The contextId allows multiple messages to share conversation history
+ * Messages that share a contextId share conversation history
  */
 const conversationHistory = new Map<string, AgentMessage[]>();
+
+const TERMINAL_STATES: TaskState[] = ['completed', 'canceled', 'failed', 'rejected'];
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+/**
+ * Read the text out of incoming message parts.
+ * A2A v0.3 marks parts with \`kind: 'text'\`; older clients send \`type: 'text'\`.
+ */
+function extractText(parts: unknown): string {
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .filter((p: any) => p && (p.kind === 'text' || p.type === 'text') && typeof p.text === 'string' && p.text)
+    .map((p: any) => p.text as string)
+    .join('\\n');
+}
+
+function agentMessage(text: string, contextId: string, taskId: string): Message {
+  return {
+    kind: 'message',
+    messageId: uuidv4(),
+    role: 'agent',
+    parts: [{ kind: 'text', text }],
+    contextId,
+    taskId,
+  };
+}
+
+/**
+ * Validate message/send params and normalize the incoming message to v0.3.
+ * The contextId comes from the message (v0.3); older clients sent it in configuration.
+ */
+function parseSendParams(params: any) {
+  const message = params?.message;
+  if (!message || typeof message !== 'object' || !Array.isArray(message.parts)) {
+    throw new A2AError(ErrorCode.InvalidParams, 'params.message with a parts array is required');
+  }
+
+  const userText = extractText(message.parts);
+  if (!userText) {
+    throw new A2AError(ErrorCode.InvalidParams, 'The message has no text parts');
+  }
+
+  const contextId: string = message.contextId || params.configuration?.contextId || uuidv4();
+  const taskId = uuidv4();
+  const userMessage: Message = {
+    kind: 'message',
+    messageId: typeof message.messageId === 'string' && message.messageId ? message.messageId : uuidv4(),
+    role: 'user',
+    parts: [{ kind: 'text', text: userText }],
+    contextId,
+    taskId,
+  };
+
+  return { contextId, taskId, userText, userMessage };
+}
+
+function rememberTurn(contextId: string, history: AgentMessage[], userText: string, responseText: string) {
+  history.push({ role: 'user', content: userText });
+  history.push({ role: 'assistant', content: responseText });
+  conversationHistory.set(contextId, history);
+}
+
+function completeTask(task: Task, responseText: string, artifactId: string = uuidv4()) {
+  const reply = agentMessage(responseText, task.contextId, task.id);
+  task.history = [...(task.history ?? []), reply];
+  task.artifacts = [{ artifactId, name: 'response', parts: [{ kind: 'text', text: responseText }] }];
+  task.status = { state: 'completed', message: reply, timestamp: now() };
+}
+
+function failTask(task: Task, error: unknown) {
+  const reason = error instanceof Error ? error.message : String(error);
+  const reply = agentMessage(\`The agent could not answer: \${reason}\`, task.contextId, task.id);
+  task.history = [...(task.history ?? []), reply];
+  task.status = { state: 'failed', message: reply, timestamp: now() };
+}
+
+function isCanceled(task: Task): boolean {
+  return task.status.state === 'canceled';
+}
+
+function requireTaskId(params: any): string {
+  // v0.3 uses params.id; params.taskId is accepted from older clients.
+  const id = params?.id ?? params?.taskId;
+  if (typeof id !== 'string' || !id) {
+    throw new A2AError(ErrorCode.InvalidParams, 'params.id is required');
+  }
+  return id;
+}
+
+function toRpcError(error: unknown) {
+  if (error instanceof A2AError) return { code: error.code, message: error.message };
+  return {
+    code: ErrorCode.Internal,
+    message: error instanceof Error && error.message ? error.message : 'Internal error',
+  };
+}
 
 // ============================================================================
 // Middleware & Routes
@@ -236,97 +521,66 @@ const conversationHistory = new Map<string, AgentMessage[]>();
 ${x402Setup}
 /**
  * Agent Card endpoint - required for A2A discovery
- * Other agents use this to learn about your agent's capabilities
+ * Other agents use this to learn about your agent's capabilities.
+ * PUBLIC_URL, when set, replaces the card's url so it points at this deployment.
  */
 app.get('/.well-known/agent-card.json', async (_req: Request, res: Response) => {
   try {
-    const raw = await fs.readFile(agentCardUrl, 'utf-8');
-    res.json(JSON.parse(raw));
+    const card = JSON.parse(await fs.readFile(agentCardUrl, 'utf-8'));
+    const publicUrl = process.env.PUBLIC_URL?.trim().replace(/\\/+$/, '');
+    if (publicUrl) {
+      card.url = \`\${publicUrl}/a2a\`;
+    } else if (typeof card.url === 'string' && card.url.startsWith('http://localhost')) {
+      card.url = \`http://localhost:\${PORT}/a2a\`;
+    }
+    res.json(card);
   } catch {
     res.status(500).json({ error: 'Failed to load agent card' });
   }
 });
 
-${
-    answers.a2aStreaming
-        ? `/**
+/**
  * Main JSON-RPC 2.0 endpoint
  * All A2A protocol methods are called through this single endpoint
  */
 app.post('/a2a', async (req: Request, res: Response) => {
-  const { jsonrpc, method, params, id } = req.body;
+  const { jsonrpc, method, params, id = null } = req.body ?? {};
 
-  // Validate JSON-RPC version
-  if (jsonrpc !== '2.0') {
-    return res.json({ jsonrpc: '2.0', error: { code: -32600, message: 'Invalid Request' }, id });
+  if (jsonrpc !== '2.0' || typeof method !== 'string') {
+    return res.json({ jsonrpc: '2.0', id, error: { code: ErrorCode.InvalidRequest, message: 'Invalid Request' } });
   }
 
-  try {
-    const result = await handleMethod(method, params, res);
-    // If result is null, response was already sent (streaming)
-    if (result !== null) {
-      res.json({ jsonrpc: '2.0', result, id });
-    }
-  } catch (error: any) {
-    res.json({
-      jsonrpc: '2.0',
-      error: { code: -32603, message: error.message || 'Internal error' },
-      id,
-    });
+  try {${
+      answers.a2aStreaming
+          ? `
+    if (method === 'message/stream') {
+      return await handleMessageStream(params, id, res);
+    }`
+          : ""
   }
-});`
-        : `/**
- * Main JSON-RPC 2.0 endpoint
- * All A2A protocol methods are called through this single endpoint
- */
-app.post('/a2a', async (req: Request, res: Response) => {
-  const { jsonrpc, method, params, id } = req.body;
-
-  // Validate JSON-RPC version
-  if (jsonrpc !== '2.0') {
-    return res.json({ jsonrpc: '2.0', error: { code: -32600, message: 'Invalid Request' }, id });
-  }
-
-  try {
     const result = await handleMethod(method, params);
-    res.json({ jsonrpc: '2.0', result, id });
-  } catch (error: any) {
-    res.json({
-      jsonrpc: '2.0',
-      error: { code: -32603, message: error.message || 'Internal error' },
-      id,
-    });
+    res.json({ jsonrpc: '2.0', id, result });
+  } catch (error) {
+    const rpcError = toRpcError(error);
+    if (res.headersSent) {
+      // Streaming already started: report the error as a final SSE event.
+      res.write(\`data: \${JSON.stringify({ jsonrpc: '2.0', id, error: rpcError })}\\n\\n\`);
+      res.end();
+    } else {
+      res.json({ jsonrpc: '2.0', id, error: rpcError });
+    }
   }
-});`
-}
+});
 
 // ============================================================================
 // Method Handlers
 // ============================================================================
 
-${
-    answers.a2aStreaming
-        ? `/**
+/**
  * Route JSON-RPC methods to their handlers
  * Add new methods here as needed
  */
-async function handleMethod(method: string, params: any, res?: express.Response) {
-  switch (method) {
-    case 'message/send':
-      return handleMessageSend(params, res);
-    case 'tasks/get':
-      return handleTasksGet(params);
-    case 'tasks/cancel':
-      return handleTasksCancel(params);
-    default:
-      throw new Error(\`Method not found: \${method}\`);
-  }
-}`
-        : `/**
- * Route JSON-RPC methods to their handlers
- * Add new methods here as needed
- */
-async function handleMethod(method: string, params: any) {
+async function handleMethod(method: string, params: unknown): Promise<Task> {
   switch (method) {
     case 'message/send':
       return handleMessageSend(params);
@@ -335,224 +589,115 @@ async function handleMethod(method: string, params: any) {
     case 'tasks/cancel':
       return handleTasksCancel(params);
     default:
-      throw new Error(\`Method not found: \${method}\`);
+      throw new A2AError(ErrorCode.MethodNotFound, \`Method not found: \${method}\`);
   }
-}`
-}
-
-${
-    answers.a2aStreaming
-        ? `/**
- * Handle message/send with streaming support
- * 
- * @param params.message - The user's message with role and parts
- * @param params.configuration.contextId - Optional ID to continue a conversation
- * @param res - Express response object for SSE streaming
- * @returns A task object (or streams response via SSE)
- */
-async function handleMessageSend(
-  params: {
-    message: { role: string; parts: Array<{ type: string; text?: string }> };
-    configuration?: { contextId?: string; streaming?: boolean };
-  },
-  res?: express.Response
-) {
-  const { message, configuration } = params;
-  const streaming = configuration?.streaming ?? false;
-  
-  // Use existing contextId for conversation continuity, or create new one
-  const contextId = configuration?.contextId || uuidv4();
-  const taskId = uuidv4();
-
-  // Extract text content from message parts
-  const userText = message.parts
-    .filter((p) => p.type === 'text' && p.text)
-    .map((p) => p.text)
-    .join('\\n');
-
-  // Get conversation history for context-aware responses
-  const history = conversationHistory.get(contextId) || [];
-
-  if (streaming && res) {
-    // Set up SSE headers
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    // Create initial task in 'working' state
-    const task = {
-      id: taskId,
-      contextId,
-      status: 'working' as const,
-      messages: [
-        { role: 'user' as const, parts: [{ type: 'text' as const, text: userText }] },
-      ],
-      artifacts: [],
-    };
-    tasks.set(taskId, task);
-
-    // Send initial task state
-    res.write(\`data: \${JSON.stringify({ jsonrpc: '2.0', result: task })}\\n\\n\`);
-
-    // Stream the response
-    let fullResponse = '';
-    for await (const chunk of streamResponse(userText, history)) {
-      fullResponse += chunk;
-      
-      // Send each chunk as an SSE event
-      const partialTask = {
-        ...task,
-        status: 'working' as const,
-        messages: [
-          { role: 'user' as const, parts: [{ type: 'text' as const, text: userText }] },
-          { role: 'agent' as const, parts: [{ type: 'text' as const, text: fullResponse }] },
-        ],
-      };
-      res.write(\`data: \${JSON.stringify({ jsonrpc: '2.0', result: partialTask })}\\n\\n\`);
-    }
-
-    // Update conversation history
-    history.push({ role: 'user', content: userText });
-    history.push({ role: 'assistant', content: fullResponse });
-    conversationHistory.set(contextId, history);
-
-    // Send final completed task
-    const completedTask = {
-      id: taskId,
-      contextId,
-      status: 'completed' as const,
-      messages: [
-        { role: 'user' as const, parts: [{ type: 'text' as const, text: userText }] },
-        { role: 'agent' as const, parts: [{ type: 'text' as const, text: fullResponse }] },
-      ],
-      artifacts: [],
-    };
-    tasks.set(taskId, completedTask);
-    
-    res.write(\`data: \${JSON.stringify({ jsonrpc: '2.0', result: completedTask })}\\n\\n\`);
-    res.write('data: [DONE]\\n\\n');
-    res.end();
-    
-    return null; // Response already sent via SSE
-  }
-
-  // Non-streaming: generate complete response
-  let responseText = '';
-  for await (const chunk of streamResponse(userText, history)) {
-    responseText += chunk;
-  }
-
-  // Update conversation history for future messages
-  history.push({ role: 'user', content: userText });
-  history.push({ role: 'assistant', content: responseText });
-  conversationHistory.set(contextId, history);
-
-  // Create the task response object
-  const task = {
-    id: taskId,
-    contextId,
-    status: 'completed' as const,
-    messages: [
-      { role: 'user' as const, parts: [{ type: 'text' as const, text: userText }] },
-      { role: 'agent' as const, parts: [{ type: 'text' as const, text: responseText }] },
-    ],
-    artifacts: [],
-  };
-
-  tasks.set(taskId, task);
-  return task;
-}`
-        : `/**
- * Handle message/send - the main method for chatting with the agent
- * 
- * @param params.message - The user's message with role and parts
- * @param params.configuration.contextId - Optional ID to continue a conversation
- * @returns A task object with the agent's response
- */
-async function handleMessageSend(params: {
-  message: { role: string; parts: Array<{ type: string; text?: string }> };
-  configuration?: { contextId?: string };
-}) {
-  const { message, configuration } = params;
-  
-  // Use existing contextId for conversation continuity, or create new one
-  const contextId = configuration?.contextId || uuidv4();
-  const taskId = uuidv4();
-
-  // Extract text content from message parts
-  // A2A messages can have multiple parts (text, files, etc.)
-  const userText = message.parts
-    .filter((p) => p.type === 'text' && p.text)
-    .map((p) => p.text)
-    .join('\\n');
-
-  // Get conversation history for context-aware responses
-  const history = conversationHistory.get(contextId) || [];
-
-  // Generate response using the LLM (see agent.ts)
-  const responseText = await generateResponse(userText, history);
-
-  // Update conversation history for future messages
-  history.push({ role: 'user', content: userText });
-  history.push({ role: 'assistant', content: responseText });
-  conversationHistory.set(contextId, history);
-
-  // Create the task response object
-  // This follows the A2A protocol task structure
-  const task = {
-    id: taskId,
-    contextId,
-    status: 'completed' as const,
-    messages: [
-      { role: 'user' as const, parts: [{ type: 'text' as const, text: userText }] },
-      { role: 'agent' as const, parts: [{ type: 'text' as const, text: responseText }] },
-    ],
-    artifacts: [], // Add any generated files/data here
-  };
-
-  tasks.set(taskId, task);
-
-  return task;
-}`
 }
 
 /**
- * Handle tasks/get - retrieve a task by ID
- * Useful for checking status of async operations
+ * Handle message/send - the main method for chatting with the agent
+ *
+ * @param params.message - A2A v0.3 Message (kind, messageId, role, parts, optional contextId)
+ * @returns A Task whose status.message and artifacts hold the agent's reply
  */
-async function handleTasksGet(params: { taskId: string }) {
-  const task = tasks.get(params.taskId);
+async function handleMessageSend(params: unknown): Promise<Task> {
+  const { contextId, taskId, userText, userMessage } = parseSendParams(params);
+
+  // Get conversation history for context-aware responses
+  const history = conversationHistory.get(contextId) || [];
+
+  const task: Task = {
+    kind: 'task',
+    id: taskId,
+    contextId,
+    status: { state: 'working', timestamp: now() },
+    history: [userMessage],
+    artifacts: [],
+  };
+  tasks.set(taskId, task);
+
+  try {
+    // Generate response using the agent (see agent.ts)
+    const responseText = await generateResponse(userText, history);
+    rememberTurn(contextId, history, userText, responseText);
+    completeTask(task, responseText);
+  } catch (error) {
+    failTask(task, error);
+  }
+
+  return task;
+}
+
+/**
+ * Handle tasks/get - retrieve a task by id
+ * Accepts historyLength to limit how many history messages are returned
+ */
+async function handleTasksGet(params: any): Promise<Task> {
+  const task = tasks.get(requireTaskId(params));
   if (!task) {
-    throw new Error('Task not found');
+    throw new A2AError(ErrorCode.TaskNotFound, 'Task not found');
+  }
+  const historyLength = params?.historyLength;
+  if (typeof historyLength === 'number' && historyLength >= 0) {
+    return { ...task, history: historyLength > 0 ? (task.history ?? []).slice(-historyLength) : [] };
   }
   return task;
 }
 
 /**
  * Handle tasks/cancel - cancel a running task
- * For long-running tasks, this allows early termination
+ * Tasks that already finished cannot be canceled
  */
-async function handleTasksCancel(params: { taskId: string }) {
-  const task = tasks.get(params.taskId);
+async function handleTasksCancel(params: any): Promise<Task> {
+  const task = tasks.get(requireTaskId(params));
   if (!task) {
-    throw new Error('Task not found');
+    throw new A2AError(ErrorCode.TaskNotFound, 'Task not found');
   }
-  task.status = 'canceled';
+  if (TERMINAL_STATES.includes(task.status.state)) {
+    throw new A2AError(ErrorCode.TaskNotCancelable, 'Task cannot be canceled');
+  }
+  task.status = { state: 'canceled', timestamp: now() };
   return task;
 }
-
+${llmStreamingCall}
 // ============================================================================
 // Start Server
 // ============================================================================
 
-const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(\`🤖 A2A Server running on http://localhost:\${PORT}\`);
   console.log(\`📋 Agent Card: http://localhost:\${PORT}/.well-known/agent-card.json\`);
   console.log(\`🔗 JSON-RPC endpoint: http://localhost:\${PORT}/a2a\`);
+  if (!isLlmConfigured()) {
+    console.log('⚠️  OPENAI_API_KEY is not set: replies echo the message instead of calling an LLM.');
+  }
 });
 `;
+}
+
+/** Local development endpoint, used when no public A2A endpoint is configured. */
+export const LOCAL_A2A_URL = "http://localhost:3000/a2a";
+
+/**
+ * The JSON-RPC URL advertised in the agent card.
+ * Derived from the registered A2A endpoint's origin when it is a real public URL;
+ * placeholders fall back to the local development server. The generated server
+ * replaces it at runtime when PUBLIC_URL is set.
+ */
+export function resolveAgentCardUrl(a2aEndpoint: string | undefined): string {
+    const raw = a2aEndpoint?.trim();
+    if (!raw) return LOCAL_A2A_URL;
+    let parsed: URL;
+    try {
+        parsed = new URL(raw);
+    } catch {
+        return LOCAL_A2A_URL;
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return LOCAL_A2A_URL;
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes("your_public_host") || /(^|\.)example\.(com|org|net)$/.test(host)) {
+        return LOCAL_A2A_URL;
+    }
+    return `${parsed.origin}/a2a`;
 }
 
 export function generateAgentCard(answers: WizardAnswers): string {
@@ -566,10 +711,13 @@ export function generateAgentCard(answers: WizardAnswers): string {
         },
     ];
 
+    // A2A v0.3 AgentCard: https://a2a-protocol.org/v0.3.0/specification/
     const agentCard = {
+        protocolVersion: "0.3.0",
         name: answers.agentName,
         description: answers.agentDescription,
-        url: "http://localhost:3000",
+        url: resolveAgentCardUrl(answers.a2aEndpoint),
+        preferredTransport: "JSONRPC",
         version: "1.0.0",
         capabilities: {
             streaming: answers.a2aStreaming,
@@ -582,8 +730,8 @@ export function generateAgentCard(answers: WizardAnswers): string {
                   credentials: null,
               }
             : null,
-        defaultInputModes: ["text"],
-        defaultOutputModes: ["text"],
+        defaultInputModes: ["text/plain"],
+        defaultOutputModes: ["text/plain"],
         skills,
     };
 
@@ -613,6 +761,7 @@ export function generateA2AClient(): string {
  */
 
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 
 // ============================================================================
 // Configuration
@@ -628,49 +777,130 @@ function log(message: string, data?: unknown) {
 }
 
 // ============================================================================
-// Types
+// Types (A2A v0.3: https://a2a-protocol.org/v0.3.0/specification/)
 // ============================================================================
 
 interface AgentCard {
+  protocolVersion?: string;
   name: string;
   description: string;
   url: string;
+  preferredTransport?: string;
   version: string;
   capabilities: {
-    streaming: boolean;
-    pushNotifications: boolean;
+    streaming?: boolean;
+    pushNotifications?: boolean;
   };
   skills: Array<{
     id: string;
     name: string;
     description: string;
     tags: string[];
-    examples: string[];
+    examples?: string[];
   }>;
   authentication?: {
     schemes: string[];
-  };
+  } | null;
+}
+
+type TaskState =
+  | 'submitted'
+  | 'working'
+  | 'input-required'
+  | 'completed'
+  | 'canceled'
+  | 'failed'
+  | 'rejected'
+  | 'auth-required'
+  | 'unknown';
+
+interface TextPart {
+  kind: 'text';
+  text: string;
+}
+
+type Part = TextPart | { kind: 'file' | 'data'; [key: string]: unknown };
+
+interface Message {
+  kind: 'message';
+  messageId: string;
+  role: 'user' | 'agent';
+  parts: Part[];
+  contextId?: string;
+  taskId?: string;
+}
+
+interface TaskStatus {
+  state: TaskState;
+  message?: Message;
+  timestamp?: string;
+}
+
+interface Artifact {
+  artifactId: string;
+  name?: string;
+  parts: Part[];
 }
 
 interface Task {
+  kind: 'task';
   id: string;
   contextId: string;
-  status: 'submitted' | 'working' | 'input-required' | 'completed' | 'failed' | 'canceled';
-  messages: Array<{
-    role: 'user' | 'agent';
-    parts: Array<{ type: 'text'; text: string }>;
-  }>;
-  artifacts: Array<{
-    name: string;
-    parts: Array<{ type: 'text'; text: string }>;
-  }>;
+  status: TaskStatus;
+  history?: Message[];
+  artifacts?: Artifact[];
 }
 
-interface JsonRpcResponse {
+interface TaskStatusUpdateEvent {
+  kind: 'status-update';
+  taskId: string;
+  contextId: string;
+  status: TaskStatus;
+  final: boolean;
+}
+
+interface TaskArtifactUpdateEvent {
+  kind: 'artifact-update';
+  taskId: string;
+  contextId: string;
+  artifact: Artifact;
+  append?: boolean;
+  lastChunk?: boolean;
+}
+
+/** What message/send returns */
+type SendResult = Task | Message;
+
+/** What each message/stream SSE event carries */
+type StreamEvent = Task | Message | TaskStatusUpdateEvent | TaskArtifactUpdateEvent;
+
+interface JsonRpcResponse<T = SendResult> {
   jsonrpc: '2.0';
-  result?: Task;
+  result?: T;
   error?: { code: number; message: string };
-  id: number;
+  id: number | string | null;
+}
+
+/** Join the text parts of a message or artifact */
+function partsText(parts: Part[] = []): string {
+  return parts
+    .filter((p): p is TextPart => p.kind === 'text')
+    .map((p) => p.text)
+    .join('\\n');
+}
+
+/** The agent's reply text from a Task or Message */
+function replyText(result: SendResult): string {
+  if (result.kind === 'message') return partsText(result.parts);
+  if (result.status.message) return partsText(result.status.message.parts);
+  const reply = [...(result.history ?? [])].reverse().find((m) => m.role === 'agent');
+  if (reply) return partsText(reply.parts);
+  return (result.artifacts ?? []).map((a) => partsText(a.parts)).join('\\n');
+}
+
+/** The task state of a result; a direct Message reply counts as completed */
+function resultState(result: SendResult): TaskState {
+  return result.kind === 'task' ? result.status.state : 'completed';
 }
 
 // ============================================================================
@@ -679,11 +909,13 @@ interface JsonRpcResponse {
 
 class A2AClient {
   private baseUrl: string;
+  private rpcUrl: string;
   private currentContextId?: string;
   private requestId = 0;
 
   constructor(baseUrl: string) {
-    this.baseUrl = baseUrl;
+    this.baseUrl = baseUrl.replace(/\\/+$/, '');
+    this.rpcUrl = \`\${this.baseUrl}/a2a\`;
   }
 
   /**
@@ -698,39 +930,42 @@ class A2AClient {
     return response.json();
   }
 
-  /**
-   * Send a message to the agent
-   * Returns a Task object with status and response
-   */
-  async send(text: string, options?: {
-    contextId?: string;
-    streaming?: boolean;
-  }): Promise<Task> {
-    const contextId = options?.contextId || this.currentContextId;
-
-    const payload = {
+  /** Build a JSON-RPC request carrying an A2A v0.3 user message */
+  private buildRequest(method: 'message/send' | 'message/stream', text: string, contextId?: string) {
+    return {
       jsonrpc: '2.0',
-      method: 'message/send',
+      method,
       params: {
         message: {
+          kind: 'message',
+          messageId: randomUUID(),
           role: 'user',
-          parts: [{ type: 'text', text }],
-        },
-        configuration: {
+          parts: [{ kind: 'text', text }],
           ...(contextId && { contextId }),
-          streaming: options?.streaming || false,
         },
       },
       id: ++this.requestId,
     };
+  }
 
-    log('Sending request', payload);
+  /**
+   * Send a message to the agent
+   * Returns the Task (or Message) the agent replied with
+   */
+  async send(text: string, options?: {
+    contextId?: string;
+    streaming?: boolean;
+  }): Promise<SendResult> {
+    const contextId = options?.contextId || this.currentContextId;
 
     if (options?.streaming) {
-      return this.handleStreaming(payload);
+      return this.sendStreaming(text, contextId);
     }
 
-    const response = await fetch(\`\${this.baseUrl}/a2a\`, {
+    const payload = this.buildRequest('message/send', text, contextId);
+    log('Sending request', payload);
+
+    const response = await fetch(this.rpcUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -749,18 +984,21 @@ class A2AClient {
       throw new Error(\`RPC Error: \${result.error.message}\`);
     }
 
-    const task = result.result!;
-    this.currentContextId = task.contextId;
-    return task;
+    const reply = result.result!;
+    this.currentContextId = reply.contextId ?? contextId;
+    return reply;
   }
 
   /**
-   * Handle SSE streaming response
+   * Call message/stream and yield each A2A event from the SSE stream
    */
-  private async handleStreaming(payload: object): Promise<Task> {
-    const response = await fetch(\`\${this.baseUrl}/a2a\`, {
+  async *events(text: string, contextId?: string): AsyncGenerator<StreamEvent> {
+    const payload = this.buildRequest('message/stream', text, contextId);
+    log('Sending streaming request', payload);
+
+    const response = await fetch(this.rpcUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(payload),
     });
 
@@ -768,14 +1006,17 @@ class A2AClient {
       throw new PaymentRequiredError(await response.json());
     }
 
+    // Errors raised before streaming starts come back as plain JSON-RPC
+    if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+      const result: JsonRpcResponse = await response.json();
+      throw new Error(\`RPC Error: \${result.error?.message ?? 'expected an event stream'}\`);
+    }
+
     const reader = response.body?.getReader();
     if (!reader) throw new Error('No response body');
 
     const decoder = new TextDecoder();
-    let lastTask: Task | null = null;
     let buffer = '';
-
-    process.stdout.write('Agent: ');
 
     while (true) {
       const { done, value } = await reader.read();
@@ -786,108 +1027,82 @@ class A2AClient {
       buffer = lines.pop() || '';
 
       for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6);
-          if (data === '[DONE]') continue;
+        if (!line.startsWith('data: ')) continue;
 
-          try {
-            const parsed: JsonRpcResponse = JSON.parse(data);
-            if (parsed.result) {
-              lastTask = parsed.result;
-              const agentMsg = lastTask.messages.find(m => m.role === 'agent');
-              if (agentMsg) {
-                process.stdout.write(\`\\rAgent: \${agentMsg.parts[0].text}\`);
-              }
-            }
-          } catch {
-            // Ignore parse errors for partial chunks
-          }
+        let parsed: JsonRpcResponse<StreamEvent>;
+        try {
+          parsed = JSON.parse(line.slice(6));
+        } catch {
+          continue; // Ignore lines that are not JSON
+        }
+
+        log('Received event', parsed);
+        if (parsed.error) {
+          throw new Error(\`RPC Error: \${parsed.error.message}\`);
+        }
+        if (parsed.result) {
+          if (parsed.result.contextId) this.currentContextId = parsed.result.contextId;
+          yield parsed.result;
         }
       }
     }
-
-    console.log('\\n');
-
-    if (!lastTask) throw new Error('No task received');
-    this.currentContextId = lastTask.contextId;
-    return lastTask;
   }
 
   /**
-   * Stream response as async generator
+   * Stream the agent's reply as text chunks
    */
   async *stream(text: string): AsyncGenerator<string> {
-    const payload = {
-      jsonrpc: '2.0',
-      method: 'message/send',
-      params: {
-        message: {
-          role: 'user',
-          parts: [{ type: 'text', text }],
-        },
-        configuration: {
-          contextId: this.currentContextId,
-          streaming: true,
-        },
-      },
-      id: ++this.requestId,
-    };
-
-    const response = await fetch(\`\${this.baseUrl}/a2a\`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (response.status === 402) {
-      throw new PaymentRequiredError(await response.json());
+    for await (const event of this.events(text, this.currentContextId)) {
+      if (event.kind === 'artifact-update') {
+        yield partsText(event.artifact.parts);
+      } else if (event.kind === 'message') {
+        yield partsText(event.parts);
+      } else if (event.kind === 'status-update' && event.final && event.status.state === 'failed') {
+        throw new Error(event.status.message ? partsText(event.status.message.parts) : 'Task failed');
+      }
     }
+  }
 
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('No response body');
+  /**
+   * Call message/stream and assemble the final Task from its events
+   */
+  private async sendStreaming(text: string, contextId?: string): Promise<SendResult> {
+    let task: Task | null = null;
 
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let lastText = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6);
-          if (data === '[DONE]') continue;
-
-          try {
-            const parsed: JsonRpcResponse = JSON.parse(data);
-            if (parsed.result) {
-              this.currentContextId = parsed.result.contextId;
-              const agentMsg = parsed.result.messages.find(m => m.role === 'agent');
-              if (agentMsg) {
-                const newText = agentMsg.parts[0].text;
-                if (newText.length > lastText.length) {
-                  yield newText.slice(lastText.length);
-                  lastText = newText;
-                }
-              }
+    for await (const event of this.events(text, contextId)) {
+      if (event.kind === 'message') return event;
+      if (event.kind === 'task') {
+        task = { ...event, artifacts: [...(event.artifacts ?? [])] };
+      } else if (task && event.kind === 'status-update') {
+        task.status = event.status;
+      } else if (task && event.kind === 'artifact-update') {
+        const artifacts = task.artifacts ?? (task.artifacts = []);
+        const existing = artifacts.find((a) => a.artifactId === event.artifact.artifactId);
+        if (existing && event.append) {
+          for (const part of event.artifact.parts) {
+            const last = existing.parts[existing.parts.length - 1];
+            if (last?.kind === 'text' && part.kind === 'text') {
+              existing.parts[existing.parts.length - 1] = { kind: 'text', text: last.text + part.text };
+            } else {
+              existing.parts.push(part);
             }
-          } catch {
-            // Ignore parse errors
           }
+        } else if (existing) {
+          existing.parts = [...event.artifact.parts];
+        } else {
+          artifacts.push({ ...event.artifact, parts: [...event.artifact.parts] });
         }
       }
     }
+
+    if (!task) throw new Error('No task received');
+    return task;
   }
 
   /**
    * Continue conversation using existing context
    */
-  continue(text: string, streaming = false): Promise<Task> {
+  continue(text: string, streaming = false): Promise<SendResult> {
     if (!this.currentContextId) {
       throw new Error('No active conversation. Call send() first.');
     }
@@ -934,13 +1149,15 @@ async function discoverCommand(client: A2AClient) {
   console.log(\`Name: \${card.name}\`);
   console.log(\`Description: \${card.description}\`);
   console.log(\`Version: \${card.version}\`);
+  if (card.protocolVersion) console.log(\`A2A protocol: \${card.protocolVersion}\`);
+  console.log(\`Endpoint: \${card.url}\`);
   console.log(\`\\nCapabilities:\`);
   console.log(\`  Streaming: \${card.capabilities.streaming}\`);
   console.log(\`\\nSkills:\`);
   card.skills.forEach(skill => {
     console.log(\`  - \${skill.name}\`);
     console.log(\`    \${skill.description}\`);
-    if (skill.examples.length) {
+    if (skill.examples?.length) {
       console.log(\`    Examples: \${skill.examples.join(', ')}\`);
     }
   });
@@ -1011,9 +1228,8 @@ async function chatCommand(client: A2AClient) {
           }
           console.log('\\n');
         } else {
-          const task = await client.send(text);
-          const response = task.messages.find(m => m.role === 'agent');
-          console.log(\`Agent: \${response?.parts[0].text || '(no response)'}\\n\`);
+          const reply = await client.send(text);
+          console.log(\`Agent: \${replyText(reply) || '(no response)'}\\n\`);
         }
       } catch (error: unknown) {
         if (error instanceof PaymentRequiredError) {
@@ -1047,9 +1263,9 @@ async function testCommand(client: A2AClient) {
       name: 'Simple Message',
       fn: async () => {
         client.newConversation();
-        const task = await client.send('Hello');
-        if (task.status !== 'completed') throw new Error(\`Status: \${task.status}\`);
-        if (!task.messages.some(m => m.role === 'agent')) throw new Error('No response');
+        const reply = await client.send('Hello');
+        if (resultState(reply) !== 'completed') throw new Error(\`Status: \${resultState(reply)}\`);
+        if (!replyText(reply)) throw new Error('No response');
       },
     },
     {
@@ -1058,6 +1274,7 @@ async function testCommand(client: A2AClient) {
         client.newConversation();
         const task1 = await client.send('My name is TestUser');
         const contextId = task1.contextId;
+        if (!contextId) throw new Error('No contextId returned');
 
         const task2 = await client.continue('What is my name?');
         if (task2.contextId !== contextId) throw new Error('Context ID changed');
@@ -1133,14 +1350,12 @@ async function demoCommand(client: A2AClient) {
   console.log('2. Sending simple message...');
   client.newConversation();
   const task1 = await client.send('Hello! What can you do?');
-  const response1 = task1.messages.find(m => m.role === 'agent');
-  console.log(\`   Agent: \${response1?.parts[0].text.substring(0, 100)}...\\n\`);
+  console.log(\`   Agent: \${replyText(task1).substring(0, 100)}...\\n\`);
 
   // 3. Multi-turn
   console.log('3. Testing multi-turn conversation...');
   const task2 = await client.continue('Tell me more about your first skill.');
-  const response2 = task2.messages.find(m => m.role === 'agent');
-  console.log(\`   Agent: \${response2?.parts[0].text.substring(0, 100)}...\\n\`);
+  console.log(\`   Agent: \${replyText(task2).substring(0, 100)}...\\n\`);
 
   console.log('=== Demo Complete ===\\n');
 }
@@ -1185,6 +1400,6 @@ main();
 // ============================================================================
 
 export { A2AClient, PaymentRequiredError };
-export type { AgentCard, Task, JsonRpcResponse };
+export type { AgentCard, Task, Message, SendResult, StreamEvent, JsonRpcResponse };
 `;
 }
