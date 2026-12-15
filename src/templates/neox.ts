@@ -19,6 +19,7 @@ import {
 } from "../neox/constants.js";
 import { buildNeoxRegistrationServices } from "../neox-registration-services.js";
 import { PUBLIC_HOST_PLACEHOLDER } from "../neox/services.js";
+import { GENERATED_KEY_FILE } from "../wallet.js";
 
 export {
     isNeoxChain,
@@ -165,10 +166,11 @@ NEOFS_BEARER_TOKEN=
 AGENTORY_API_BASE_URL=
 `
         : "";
+    const keyFile = _answers.generatedPrivateKey ? GENERATED_KEY_FILE : "";
     return `# Secret-free example. Copy to .env locally; never commit keys.
 # Provide exactly one of:
 PRIVATE_KEY=
-PRIVATE_KEY_FILE=
+PRIVATE_KEY_FILE=${keyFile}
 
 # RPC and registry are overridable. Writes require eth_chainId == ${chain.chainId}.
 # CHAIN_ID must match the chain in src/agent-config.ts; it cannot switch networks.
@@ -176,6 +178,18 @@ RPC_URL=${chain.rpcUrl}
 IDENTITY_REGISTRY=${network.identityRegistry}
 CHAIN_ID=${chain.chainId}
 ${mainnetGuard}${storage}
+`;
+}
+
+/**
+ * .env for a project whose signing key the CLI generated. It holds only the path to the
+ * gitignored key file, never the key itself.
+ */
+export function generateNeoxGeneratedKeyEnv(answers: WizardAnswers): string {
+    return `# The CLI generated this project's signing key and saved it to ${GENERATED_KEY_FILE}
+# (gitignored, owner read/write only). Back that file up before you fund the address.
+# Address: ${answers.agentWallet}
+PRIVATE_KEY_FILE=${GENERATED_KEY_FILE}
 `;
 }
 
@@ -275,14 +289,19 @@ npm install
 
 ## 2. Configure a signing key
 
-Copy \`.env.example\` to \`.env\` if you want local overrides. Do not commit secrets.
+${answers.generatedPrivateKey ? `The CLI generated a signing key for \`${answers.agentWallet}\` and saved it to \`${GENERATED_KEY_FILE}\`. The file is gitignored and readable only by your user (mode 0600). \`.env\` sets \`PRIVATE_KEY_FILE=${GENERATED_KEY_FILE}\`, so the scripts use it without further setup.
+
+**Back up \`${GENERATED_KEY_FILE}\` before you fund the address.** Without it, GAS sent to the address cannot be moved. Never commit it.
+
+To use a different key instead, change \`PRIVATE_KEY_FILE\` in \`.env\` or set \`PRIVATE_KEY\`. Do not commit secrets.
+` : `Copy \`.env.example\` to \`.env\` if you want local overrides. Do not commit secrets.
 
 \`\`\`bash
 export PRIVATE_KEY_FILE=/path/to/gitignored-key
 # or: export PRIVATE_KEY=0x...
 export RPC_URL=${network.rpcUrl}
 \`\`\`
-
+`}
 The register script derives the public address locally and never prints the key.
 
 ${managed ? `Registration metadata is stored by Agentory on NeoFS. You do not create a NeoFS account, fund a container, choose a gateway, or provide an upload token. The signing key stays on this machine and is not sent to Agentory.
@@ -406,6 +425,7 @@ export function generateNeoxGitignore(): string {
     return `node_modules/
 dist/
 .env
+${GENERATED_KEY_FILE}
 .registration-state.json
 registration-result.json
 *.log

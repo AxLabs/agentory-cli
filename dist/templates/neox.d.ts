@@ -14,6 +14,11 @@ export declare function resolveNeoxLibraryDir(): Promise<string>;
 export declare function copyNeoxLibrary(projectPath: string): Promise<void>;
 export declare function generateNeoxPackageJson(answers: WizardAnswers): string;
 export declare function generateNeoxEnvExample(_answers: WizardAnswers, chain: ChainConfig): string;
+/**
+ * .env for a project whose signing key the CLI generated. It holds only the path to the
+ * gitignored key file, never the key itself.
+ */
+export declare function generateNeoxGeneratedKeyEnv(answers: WizardAnswers): string;
 export declare function generateNeoxAgentConfig(answers: WizardAnswers): string;
 export declare function generateNeoxRegisterEntry(): string;
 export declare function generateNeoxReadme(answers: WizardAnswers, chain: ChainConfig): string;

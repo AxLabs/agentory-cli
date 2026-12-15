@@ -37,7 +37,9 @@ npm install
 
 ## 3. Configure the signing key
 
-Copy `.env.example` to `.env`. The file is gitignored. Prefer a key file when practical:
+The config above sets no `agentWallet`, so the CLI generates a signing key, the same as the interactive wizard does when the wallet answer is empty. It saves the key to `.agent-key` in the project, creates that file with mode 0600 (owner read/write only), lists it in `.gitignore`, and writes a `.env` containing only `PRIVATE_KEY_FILE=.agent-key`. The next steps print the key file path and the address, never the key. Back up `.agent-key` before funding the address: without it, GAS sent there cannot be moved. Generation refuses to overwrite an existing `.agent-key`.
+
+To use your own key instead, set `agentWallet` in the config, copy `.env.example` to `.env` (the file is gitignored), and point it at your key. Prefer a key file when practical:
 
 ```env
 PRIVATE_KEY_FILE=/absolute/path/to/gitignored-neox-t4-key

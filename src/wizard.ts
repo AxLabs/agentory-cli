@@ -1,12 +1,10 @@
 import inquirer from "inquirer";
 import fs from "fs";
 import path from "path";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { Keypair } from "@solana/web3.js";
-import bs58 from "bs58";
 import { CHAINS, TRUST_MODELS, type ChainKey, type TrustModel, type X402Provider } from "./config.js";
 import { SOLANA_CHAINS, isSolanaChain, type SolanaChainKey } from "./config-solana.js";
 import { isNeoxChain } from "./neox/constants.js";
+import { generateAgentWallet } from "./wallet.js";
 import { validateRegistrationMetadataUri } from "./neox/metadata.js";
 import {
     defaultA2aAgentCardEndpoint,
@@ -350,20 +348,11 @@ export async function runWizard(): Promise<WizardAnswers> {
     let generatedPrivateKey: string | undefined;
 
     if (!agentWallet) {
-        if (isSolanaChain(answers.chain)) {
-            // Generate Solana keypair
-            const keypair = Keypair.generate();
-            generatedPrivateKey = bs58.encode(keypair.secretKey);
-            agentWallet = keypair.publicKey.toBase58();
-            console.log("\n🔑 Generated new Solana wallet:", agentWallet);
-        } else {
-            // Generate EVM wallet
-            const privateKey = generatePrivateKey();
-            generatedPrivateKey = privateKey;
-            const account = privateKeyToAccount(privateKey);
-            agentWallet = account.address;
-            console.log("\n🔑 Generated new wallet:", agentWallet);
-        }
+        const generated = generateAgentWallet(answers.chain);
+        generatedPrivateKey = generated.privateKey;
+        agentWallet = generated.address;
+        const label = isSolanaChain(answers.chain) ? "Solana wallet" : "wallet";
+        console.log(`\n🔑 Generated new ${label}:`, agentWallet);
     }
 
     let x402Provider: X402Provider | undefined = answers.x402Provider;
