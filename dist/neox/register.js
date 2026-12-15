@@ -5,6 +5,7 @@ import { getNeoxFees } from "./fees.js";
 import { buildRegistrationMetadata, decodeMetadataDataUri, metadataContentHash, metadataEquals, parseAgentId, } from "./metadata.js";
 import { parseCanonicalNeofsAgentUri } from "./storage/neofs-uri.js";
 import { formatPreflight, runPreflight } from "./preflight.js";
+import { assertNoPlaceholderServices } from "./services.js";
 import { hasMinted, isComplete, persistMinted, persistMetadataPublished, persistPendingTx, persistRevertedPending, persistUriSet, } from "./state.js";
 import { InlineMetadataStorage } from "./storage/inline.js";
 export function canReuseMetadataPublication(state, metadata, configuredBackend, expectedUri) {
@@ -182,6 +183,7 @@ export async function registerOrResume(deps, state) {
     }
     // Refuse before any upload or transaction; each broadcast checks again.
     assertWritesAllowed(current.chainId);
+    assertNoPlaceholderServices(deps.config.services);
     const publicationRequired = !isComplete(current) &&
         (!metadata ||
             !canReuseMetadataPublication(current, metadata, configuredBackendOf(deps), expectedPublicationUri(deps)));
@@ -198,6 +200,7 @@ export async function registerOrResume(deps, state) {
             registry: deps.registry,
             signer: deps.signer,
             state: current,
+            services: deps.config.services,
         });
         console.log(formatPreflight(report));
         if (report.balanceWei === 0n) {
@@ -230,6 +233,7 @@ export async function registerOrResume(deps, state) {
             signer: deps.signer,
             state: current,
             uriForEstimate: current.agentURI,
+            services: deps.config.services,
         });
         console.log(formatPreflight(report));
         if (report.balanceWei === 0n) {

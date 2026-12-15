@@ -1,5 +1,5 @@
 import { type Address, type PublicClient } from "viem";
-import type { PreflightReport, RegistrationState } from "./types.js";
+import type { AgentService, PreflightReport, RegistrationState } from "./types.js";
 export declare function readChainId(client: PublicClient): Promise<number>;
 export declare function assertChainId(actual: number, expected?: number): void;
 export declare function readRegistryIdentity(client: PublicClient, registry: Address): Promise<{
@@ -232,5 +232,7 @@ export declare function runPreflight(args: {
     signer: Address;
     state: RegistrationState;
     uriForEstimate?: string;
+    /** Configured services; checked for placeholder endpoints without failing preflight. */
+    services?: readonly AgentService[];
 }): Promise<PreflightReport>;
 export declare function formatPreflight(report: PreflightReport): string;
