@@ -7,8 +7,9 @@ import {
 } from "./constants.js";
 import { formatGas, getNeoxFees, quoteFee } from "./fees.js";
 import { parseAgentId } from "./metadata.js";
+import { describePlaceholderServices, findPlaceholderServices } from "./services.js";
 import { hasMinted, isComplete } from "./state.js";
-import type { FeeQuote, PreflightReport, RegistrationState } from "./types.js";
+import type { AgentService, FeeQuote, PreflightReport, RegistrationState } from "./types.js";
 
 export async function readChainId(client: PublicClient): Promise<number> {
     return client.getChainId();
@@ -127,6 +128,8 @@ export async function runPreflight(args: {
     signer: Address;
     state: RegistrationState;
     uriForEstimate?: string;
+    /** Configured services; checked for placeholder endpoints without failing preflight. */
+    services?: readonly AgentService[];
 }): Promise<PreflightReport> {
     // Read-only: mainnet is allowed here. Transactions are guarded by assertWritesAllowed.
     const chainId = await readChainId(args.client);
@@ -160,6 +163,8 @@ export async function runPreflight(args: {
         );
     }
 
+    const placeholderServices = findPlaceholderServices(args.services);
+
     const quoted: FeeQuote = action === "already-complete" ? fees : quoteFee(fees, gasEstimate);
     const estimatedFeeWei = quoted.estimatedFeeWei ?? 0n;
 
@@ -175,6 +180,7 @@ export async function runPreflight(args: {
         nextAction: action,
         agentId: args.state.agentId,
         estimatedFeeWei,
+        ...(placeholderServices.length > 0 ? { placeholderServices } : {}),
     };
 }
 
@@ -201,6 +207,10 @@ export function formatPreflight(report: PreflightReport): string {
     }
     if (report.balanceWei === 0n) {
         lines.push("  Warning: signer has 0 GAS; writes will fail until the address is funded.");
+    }
+    if (report.placeholderServices && report.placeholderServices.length > 0) {
+        lines.push(`  Warning: ${describePlaceholderServices(report.placeholderServices)}`);
+        lines.push("           npm run register refuses until every placeholder is replaced.");
     }
     return lines.join("\n");
 }

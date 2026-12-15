@@ -5,6 +5,7 @@ import { isSolanaChain } from "./config-solana.js";
 import { isNeoxChain } from "./neox/constants.js";
 import { assertRegistrationMetadataUri } from "./neox/metadata.js";
 import { DEFAULT_METADATA_STORAGE } from "./wizard.js";
+import { generateAgentWallet } from "./wallet.js";
 export function wizardAnswersFromConfig(raw) {
     if (!raw.projectDir || !raw.agentName || !raw.agentDescription || !raw.chain) {
         throw new Error("Config requires projectDir, agentName, agentDescription, and chain");
@@ -25,6 +26,15 @@ export function wizardAnswersFromConfig(raw) {
     const metadataUri = metadataStorage === "uri"
         ? assertRegistrationMetadataUri(raw.metadataUri)
         : undefined;
+    // Same as the wizard: an empty wallet gets a freshly generated key, which the generator saves
+    // to a mode-0600 gitignored file so funds sent to the address stay recoverable.
+    let agentWallet = raw.agentWallet?.trim() ?? "";
+    let generatedPrivateKey = raw.generatedPrivateKey;
+    if (!agentWallet && !generatedPrivateKey) {
+        const generated = generateAgentWallet(raw.chain);
+        agentWallet = generated.address;
+        generatedPrivateKey = generated.privateKey;
+    }
     return {
         projectDir: raw.projectDir,
         agentName: raw.agentName,
@@ -34,8 +44,8 @@ export function wizardAnswersFromConfig(raw) {
         a2aStreaming: raw.a2aStreaming ?? false,
         chain: raw.chain,
         trustModels: raw.trustModels ?? [],
-        agentWallet: raw.agentWallet ?? "",
-        generatedPrivateKey: raw.generatedPrivateKey,
+        agentWallet,
+        generatedPrivateKey,
         metadataStorage,
         metadataUri: metadataStorage === "uri" ? metadataUri : undefined,
         a2aEndpoint: raw.a2aEndpoint,

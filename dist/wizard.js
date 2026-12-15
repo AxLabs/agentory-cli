@@ -1,14 +1,12 @@
 import inquirer from "inquirer";
 import fs from "fs";
 import path from "path";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { Keypair } from "@solana/web3.js";
-import bs58 from "bs58";
 import { CHAINS, TRUST_MODELS } from "./config.js";
 import { isSolanaChain } from "./config-solana.js";
 import { isNeoxChain } from "./neox/constants.js";
+import { generateAgentWallet } from "./wallet.js";
 import { validateRegistrationMetadataUri } from "./neox/metadata.js";
-import { defaultA2aAgentCardEndpoint, parseOasfTaxonomyInput, validateOptionalRegistrationServiceEndpoint, validateRegistrationServiceEndpoint, } from "./neox/services.js";
+import { defaultA2aAgentCardEndpoint, PUBLIC_HOST_PLACEHOLDER, parseOasfTaxonomyInput, validateOptionalRegistrationServiceEndpoint, validateRegistrationServiceEndpoint, } from "./neox/services.js";
 function getAvailableDir(baseDir) {
     if (baseDir === ".")
         return baseDir;
@@ -216,7 +214,7 @@ export async function runWizard() {
         {
             type: "input",
             name: "a2aEndpoint",
-            message: "Public A2A Agent Card URL for registration metadata:",
+            message: `Public A2A Agent Card URL for registration metadata (replace ${PUBLIC_HOST_PLACEHOLDER} later in src/agent-config.ts; register refuses until then):`,
             default: defaultA2aAgentCardEndpoint(),
             when: (ans) => isNeoxChain(ans.chain ?? "") && (ans.features?.includes("a2a") ?? false),
             validate: (input) => {
@@ -275,21 +273,11 @@ export async function runWizard() {
     let agentWallet = answers.agentWallet;
     let generatedPrivateKey;
     if (!agentWallet) {
-        if (isSolanaChain(answers.chain)) {
-            // Generate Solana keypair
-            const keypair = Keypair.generate();
-            generatedPrivateKey = bs58.encode(keypair.secretKey);
-            agentWallet = keypair.publicKey.toBase58();
-            console.log("\n🔑 Generated new Solana wallet:", agentWallet);
-        }
-        else {
-            // Generate EVM wallet
-            const privateKey = generatePrivateKey();
-            generatedPrivateKey = privateKey;
-            const account = privateKeyToAccount(privateKey);
-            agentWallet = account.address;
-            console.log("\n🔑 Generated new wallet:", agentWallet);
-        }
+        const generated = generateAgentWallet(answers.chain);
+        generatedPrivateKey = generated.privateKey;
+        agentWallet = generated.address;
+        const label = isSolanaChain(answers.chain) ? "Solana wallet" : "wallet";
+        console.log(`\n🔑 Generated new ${label}:`, agentWallet);
     }
     let x402Provider = answers.x402Provider;
     if (answers.features.includes("x402")) {
