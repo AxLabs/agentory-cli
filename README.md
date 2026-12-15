@@ -82,6 +82,8 @@ The **signing wallet** supplies the key used to sign registration transactions a
 
 The retained experimental Solana path has its own SDK-specific wallet metadata and is not part of the supported interactive workflow.
 
+When the wallet answer is empty, the wizard and `--config` both generate a signing key. Neo X projects save it to `.agent-key` (gitignored, mode 0600) and set `PRIVATE_KEY_FILE=.agent-key` in `.env`. Other targets write it to the gitignored `.env`, created with mode 0600. The CLI prints the file path and the address, never the key.
+
 Back up generated keys immediately, keep them in gitignored files, and never commit them.
 
 ## Registering a Web3 Identity

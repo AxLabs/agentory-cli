@@ -4,6 +4,7 @@ import { CHAINS } from "./config.js";
 import { SOLANA_CHAINS, isSolanaChain } from "./config-solana.js";
 import type { WizardAnswers } from "./wizard.js";
 import { hasFeature } from "./wizard.js";
+import { GENERATED_KEY_FILE } from "./wallet.js";
 // EVM templates
 import {
     generatePackageJson,
@@ -39,6 +40,7 @@ import {
     generateNeoxRegisterEntry,
     generateNeoxReadme,
     generateNeoxGitignore,
+    generateNeoxGeneratedKeyEnv,
 } from "./templates/neox.js";
 // Shared templates (work for both EVM and Solana)
 import { generateA2AServer, generateAgentCard, generateA2AClient } from "./templates/a2a.js";
@@ -86,7 +88,7 @@ async function generateEVMProject(projectPath: string, answers: WizardAnswers): 
     const chain = CHAINS[answers.chain as keyof typeof CHAINS];
 
     await writeFile(projectPath, "package.json", generatePackageJson(answers));
-    await writeFile(projectPath, ".env", generateEnvExample(answers, chain));
+    await writeSecretFile(projectPath, ".env", generateEnvExample(answers, chain));
     await writeFile(projectPath, "src/register.ts", generateRegisterScript(answers, chain));
     await writeFile(projectPath, "src/agent.ts", generateAgentTs(answers));
     await writeFile(projectPath, "tsconfig.json", generateTsConfig());
@@ -101,7 +103,7 @@ async function generateSolanaProject(projectPath: string, answers: WizardAnswers
     const chain = SOLANA_CHAINS[answers.chain as keyof typeof SOLANA_CHAINS];
 
     await writeFile(projectPath, "package.json", generateSolanaPackageJson(answers));
-    await writeFile(projectPath, ".env", generateSolanaEnv(answers));
+    await writeSecretFile(projectPath, ".env", generateSolanaEnv(answers));
     await writeFile(projectPath, "registration.json", generateSolanaRegistrationJson(answers, chain));
     await writeFile(projectPath, "src/register.ts", generateSolanaRegisterScript(answers, chain));
     await writeFile(projectPath, "src/agent.ts", generateSolanaAgentTs(answers));
@@ -119,7 +121,7 @@ async function generateMonadProject(projectPath: string, answers: WizardAnswers)
     const chain = CHAINS[answers.chain as keyof typeof CHAINS];
 
     await writeFile(projectPath, "package.json", generateMonadPackageJson(answers));
-    await writeFile(projectPath, ".env", generateMonadEnv(answers, chain));
+    await writeSecretFile(projectPath, ".env", generateMonadEnv(answers, chain));
     await writeFile(projectPath, "src/register.ts", generateMonadRegisterScript(answers, chain));
     await writeFile(projectPath, "src/agent.ts", generateAgentTs(answers)); // Reuse EVM agent.ts
     await writeFile(projectPath, "tsconfig.json", generateTsConfig());
@@ -138,6 +140,11 @@ async function generateNeoxProject(projectPath: string, answers: WizardAnswers):
 
     await copyNeoxLibrary(projectPath);
     await writeFile(projectPath, "package.json", generateNeoxPackageJson(answers));
+    if (answers.generatedPrivateKey) {
+        // The key goes only to the gitignored key file; .env just points PRIVATE_KEY_FILE at it.
+        await writeSecretFile(projectPath, GENERATED_KEY_FILE, `${answers.generatedPrivateKey}\n`, { exclusive: true });
+        await writeSecretFile(projectPath, ".env", generateNeoxGeneratedKeyEnv(answers));
+    }
     await writeFile(projectPath, ".env.example", generateNeoxEnvExample(answers, chain));
     await writeFile(projectPath, "src/agent-config.ts", generateNeoxAgentConfig(answers));
     await writeFile(projectPath, "src/register.ts", generateNeoxRegisterEntry());
@@ -152,6 +159,29 @@ async function generateNeoxProject(projectPath: string, answers: WizardAnswers):
 async function writeFile(projectPath: string, filePath: string, content: string): Promise<void> {
     const fullPath = path.join(projectPath, filePath);
     await fs.writeFile(fullPath, content, "utf-8");
+}
+
+/**
+ * Write a file that holds (or points at) a signing key: owner read/write only (0600).
+ * The mode is set again after writing because writeFile applies it only when it creates the file.
+ * With `exclusive`, an existing file is never overwritten, so a key already on disk is not lost.
+ */
+export async function writeSecretFile(
+    projectPath: string,
+    filePath: string,
+    content: string,
+    options: { exclusive?: boolean } = {}
+): Promise<void> {
+    const fullPath = path.join(projectPath, filePath);
+    try {
+        await fs.writeFile(fullPath, content, { encoding: "utf-8", mode: 0o600, flag: options.exclusive ? "wx" : "w" });
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+            throw new Error(`${fullPath} already exists. Move it away before generating a new key so the existing key is not lost.`);
+        }
+        throw error;
+    }
+    await fs.chmod(fullPath, 0o600);
 }
 
 function generateTsConfig(): string {
